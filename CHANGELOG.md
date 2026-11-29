@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.11 — 2026-11-29
+
+### DSH 巡检 2026-11-29：`0.2.3-alpha.3` 已验证（同线新构建，不改依赖）
+
+- `pnpm version-sweep` 判定 **same line, unverified**：`newest = 0.2.3-alpha.3`（2026-11-28 发布，alpha 通道；`latest`/`next` 仍是 `0.2.2-rc.5`），落在已声明的 `^0.2.3-alpha.1` 区间内。
+- `node scripts/seam-check.mjs 0.2.3-alpha.3` → **ALL PASS**（`inject:["tools"]` + 9 个配置键、设置面孔与 `default,SettingsForms`、`section({name,order,text})`、exact/prefix 与 disposer、client-ui-slots/locale/client-ui-settings）。
+- 人工契约：`dsh-tools@0.2.3-alpha.3` 仍 `super(ctx, "tools")`（`lib/index.js:453`）；`dsh-plugin-manager@0.2.3-alpha.3` 仍读 `manifest.dsh?.bundle?.patch`（`lib/index.js:434`、`lib/types/operations.js:87`）。
+- 结论：同三元组 → **不加依赖线**，README 双语把 `0.2.3-alpha.3` 记入已验证代际。
+
+
 ## 1.1.10 — 2026-11-26
 
 ### 修复：桥进程阻止桌面端安装更新
