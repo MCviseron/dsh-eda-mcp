@@ -1,265 +1,76 @@
 # Changelog
 
+> 这里只记**要点**（每个版本 1–4 条）。根因、误判与证据见 `docs/pitfalls.md`（编号 P1…），
+> 现状与模块地图见 `docs/project-status.md`。1.0.0 之前为历史归档，保留原样。
+
 ## 1.1.11 — 2026-11-29
 
-### DSH 巡检 2026-11-29：`0.2.3-alpha.3` 已验证（同线新构建，不改依赖）
-
-- `pnpm version-sweep` 判定 **same line, unverified**：`newest = 0.2.3-alpha.3`（2026-11-28 发布，alpha 通道；`latest`/`next` 仍是 `0.2.2-rc.5`），落在已声明的 `^0.2.3-alpha.1` 区间内。
-- `node scripts/seam-check.mjs 0.2.3-alpha.3` → **ALL PASS**（`inject:["tools"]` + 9 个配置键、设置面孔与 `default,SettingsForms`、`section({name,order,text})`、exact/prefix 与 disposer、client-ui-slots/locale/client-ui-settings）。
-- 人工契约：`dsh-tools@0.2.3-alpha.3` 仍 `super(ctx, "tools")`（`lib/index.js:453`）；`dsh-plugin-manager@0.2.3-alpha.3` 仍读 `manifest.dsh?.bundle?.patch`（`lib/index.js:434`、`lib/types/operations.js:87`）。
-- 结论：同三元组 → **不加依赖线**，README 双语把 `0.2.3-alpha.3` 记入已验证代际。
-
+- DSH 巡检：`0.2.3-alpha.3` 接缝全 PASS、两处契约成立，同线不改依赖。
 
 ## 1.1.10 — 2026-11-26
 
-### 修复：桥进程阻止桌面端安装更新
-
-- **桥进程改用用户目录的 Node**：`resolveBridgeRuntime` 原先只探安装目录（`resources/runtime/primary-runtime/dependencies/node/bin/node.exe`）。该文件属于安装包 payload，桥进程活着就锁住它，安装器无法替换 → 桌面端报「更新未安装」。新增候选 `~/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/node/bin/node[.exe]`（本机实测两份二进制 sha256 完全一致：`ba4e6d11…`，`node -v` 均为 v24.21.0），存在时优先于安装目录副本。
-- **桥进程立即退场**：`shutdown()` 原先 `server.close(() => process.exit(0))` + 1s 兜底，WebSocket 长连接可能让回调永不触发，把 Host 的 5 秒退场预算吃掉（Host 被强杀 → 不发 `shutdown-complete` → 桌面壳拒绝更新）。现在关闭 socket 后立刻 `process.exit(0)`，并额外监听 stdin `close` 与进程 `disconnect`。实测 stdin 关闭到进程退出 **8.2 ms**。
-- 测试：`node-runtime` 用例新增「用户目录副本优先」「用户目录缺失时回落 payload」两条，9 条断言全 PASS。
-
-
-## 未发布（unreleased）
-
-### 修复：扩展 zip 的 sha256 校验一直失败（issue #4）
-
-- 根因：`build.mjs` 用 PowerShell `Compress-Archive` 打包，它把每个条目的 mtime 写成**本地时区的 DOS 时间戳**。本机（UTC+8）与 CI（UTC）因此对同一份源码产出**同大小、不同字节**的 zip（9827 B：本地 `827e9ad9…`、CI `518fef20…`），而服务器上发的是我本机构建的那个文件 —— 于是 **1.1.3 起每个发布版**内嵌的 digest 都与用户下载到的文件不符。此前我的本地校验（`eda_extension_package`）只是"自证"：本地 digest 恰好等于本地构建的 zip，从未与发布包比对。
-- 修复一：新增 `scripts/zip.mjs`（store 存储、条目名排序、固定 DOS 时间 1980-01-01、自算 CRC32），`build.mjs` 改用它打包。实测三次构建（含 `TZ=UTC`）字节完全一致：`dc994bd1…`。代价是产物从 9.8 KB 变为 37 KB（不压缩换取跨环境确定性）。
-- 修复二：新增 `scripts/extension-digest.expected.json` 并在 `build.mjs` 里校验；构建产出的 digest 与钉死值不符即**构建失败**，而不是让用户拿到对不上的指纹。
-- 校验：Python `zipfile` 确认 CRC 全对、2 个条目、与 `jlc-extension/` 源码仅差两处 `__EXTENSION_VERSION__` 版本替换；已上传到下载服务器 `/var/www/eda-download/`，HTTP 拉取 sha256 = `dc994bd1…`（37044 B）。
-
+- 修复 issue #4：扩展 zip 指纹与服务器文件不符 —— 改为确定性打包并钉死期望指纹，发布后回读 tarball 校验（P1）。
+- 桥进程不再占用安装目录的 node、退场改为立即退出，桌面端不再因本插件拒绝安装更新（P8）。
 
 ## 1.1.9 — 2026-11-22
 
-### DSH 巡检 2026-11-22：新版本线 `0.2.3-alpha.1` 已适配（alpha 通道）+ 两处巡检工具缺陷修复
-
-- `pnpm version-sweep` 判定 **new version line**：`0.2.3-alpha.1`（2026-11-22 发布，`alpha` 通道；`latest`/`next` 仍是 `0.2.2-rc.5`），落在旧区间之外。
-- `node scripts/seam-check.mjs 0.2.3-alpha.1` → **ALL PASS**（`inject:["tools"]` + 9 个配置键、`dsh-settings` 设置面孔与 `default,SettingsForms`、`section({name,order,text})`、`host-webserver` exact/prefix 与 disposer、`client-ui-slots`/`locale`/`client-ui-settings`）。
-- 人工契约：`dsh-tools@0.2.3-alpha.1` 仍 `super(ctx, "tools")`（`lib/index.js:417`）；`dsh-plugin-manager@0.2.3-alpha.1` 仍读 `manifest.dsh?.bundle?.patch`（`lib/index.js:433`、`lib/types/operations.js:87`）。
-- 适配：9 条 DSH 区间各追加 `|| ^0.2.3-alpha.1`（旧线保留），README 双语记录该代际。
-- **工具修复一**：`test/seams.test.ts` 过去在 seam 包缺失时打印 `SKIP` 仍报 `ALL PASS` —— 一次只装了一半的安装会被读成"全部通过"。现在缺失即 **FAIL** 并计入失败数（实测空目录从 "SKIP + ALL PASS" 变为 `4 FAILED`）。
-- **工具修复二**：`scripts/seam-check.mjs` 在安装失败且错误为 `notarget/ERESOLVE` 时，会打印实际使用的 registry 并给出用官方源重试的命令 —— 本次巡检就是这个坑：本机 npm 默认源是 npmmirror，而它当时还没同步 `0.2.3-alpha.1`，报错形态与"不兼容"一致。
-
+- DSH 巡检：新版本线 `0.2.3-alpha.1` 已适配（区间追加 `|| ^0.2.3-alpha.1`，旧线保留）。
+- 巡检工具两处假绿灯修复：接缝缺包判 FAIL、`seam-check` 报出实际 registry（P5、P6）。
 
 ## 1.1.8 — 2026-11-15
 
-### DSH 巡检 2026-11-15：`0.2.2-rc.3` 已验证（同线新构建，不改依赖）
-
-- `pnpm version-sweep` 判定 **same line, unverified**：`next=0.2.2-rc.3`（2026-11-13 发布；`latest` 仍是 `0.2.2-rc.1`），落在已声明的 `^0.2.2-rc.1` 区间内；各接缝包自己的 `latest` 仍是占位 `0.0.1-rc.1`。
-- `node scripts/seam-check.mjs 0.2.2-rc.3` → **ALL PASS**（`inject:["tools"]` + 9 个配置键、`dsh-settings` 设置面孔与 `default,SettingsForms` 入口、`section({name,order,text})`、`host-webserver` exact/prefix 与 disposer、`client-ui-slots`/`locale`/`client-ui-settings`）。
-- 人工契约：`dsh-tools@0.2.2-rc.3` 仍 `super(ctx, "tools")`（`lib/index.js:417`）；`dsh-plugin-manager@0.2.2-rc.3` 仍读 `manifest.dsh?.bundle?.patch`（`lib/index.js:432`、`lib/types/operations.js:87`）。
-- 结论：同三元组 → **不加依赖线**，README 双语把 `0.2.2-rc.3` 记入已验证代际。
-
+- DSH 巡检：`0.2.2-rc.3` 接缝全 PASS，同线不改依赖。
 
 ## 1.1.7 — 2026-11-09
 
-### 回退 1.1.6 里"同一依赖同时声明为可选 peer"的做法（保持收紧后的范围）
-
-- 1.1.6 把 `dsh-mcp-client` / `dsh-settings` 同时写进 `dependencies` 与可选 `peerDependencies`，本意是让已有宿主副本的 profile 复用。实测在干净环境安装后 pnpm 认为 peer 已满足，**完全不安装**这两个运行时依赖（`node_modules/.pnpm` 里只剩 `schemastery`），插件会转而完全依赖 profile 恰好能解析到它们 —— 这是未经验证的行为变化，回退。
-- 保留 1.1.6 的真正修复：范围仍是 `^0.2.1-rc.5 || ^0.2.2-rc.1`（旧代际 rc.2/rc.3 无法满足，必须重新解析），`dsh-system-prompt` / `dsh-host-webserver` 仍不在 `dependencies` 中。
-- 验证：种子锁定 `0.2.1-rc.3` 后再装 1.1.7，lock 里不再出现 rc.2/rc.3 的官方包；干净安装时 `dsh-mcp-client` 正常解析到 `0.2.1-rc.5`。
-
+- 回退 1.1.6 的「同一依赖又写 dependencies 又写 optional peer」（pnpm 会判为已满足而不安装，P3）；保留收紧后的依赖范围。
 
 ## 1.1.6 — 2026-11-09
 
-### 修复：profile 里的旧 lock 会把旧代际官方插件写回来，导致升级宿主后启动崩溃（issue #2）
-
-- 根因：`dependencies` 里声明了 4 个 `@deepseek-ai/dsh-*` 且范围宽到 `^0.2.1-rc.2`。桌面端升到 `0.2.1-rc.5` 后，profile 里遗留的旧 `pnpm-lock.yaml`（锁定 `0.2.1-rc.3`）仍然满足范围，pnpm 于是复用旧包，旧代际插件提供不了新宿主的 `systemPrompt`/`tools` → `agent-loop` 激活失败 → `DesktopHostFatalError`。
-- 修复一：运行时依赖范围从 `^0.2.1-rc.2` 收紧为 `^0.2.1-rc.5 || ^0.2.2-rc.1` —— 旧代际（rc.2 / rc.3）不再满足声明，pnpm 必须重新解析；同时把 `dsh-mcp-client` / `dsh-settings` 另外声明为**可选 peer**，profile 已有宿主副本时直接复用。
-- 修复二：`dsh-system-prompt`、`dsh-host-webserver` 从 `dependencies` 移除 —— 实测 `lib/index.js` 运行时不引用它们（纯类型依赖），本来就不该由本包拉进 profile。
-- 验证：构造「先锁 `0.2.1-rc.3`，再装插件」的复现环境做 A/B —— 1.1.3 安装后仍是 `dsh-mcp-client@0.2.1-rc.3`（203 条 rc.2/rc.3 条目，复现 issue）；修复后解析为 rc.5/0.2.2 线（残留匹配仅为 peer 区间字符串，非已解析包）。
-- 文档：README 双语新增「升级桌面端后安装本插件导致启动崩溃」排查段，给出清 `node_modules` + `pnpm-lock.yaml` 的处置步骤。
-
+- 修复 issue #2：旧 profile lock 复用旧代际官方包导致升级桌面端后启动崩溃；收紧依赖范围，并把两个运行时未引用的官方包移出 `dependencies`（P2）。
 
 ## 1.1.5 — 2026-11-08
 
-### DSH 巡检 2026-11-08：新版本线 `0.2.2-rc.1` 已适配
-
-- `pnpm version-sweep` 判定 **new version line**：`latest`/`next` 都是 `0.2.2-rc.1`（2026-11-04 发布），落在旧区间之外；各接缝包自己的 `latest` 仍是占位 `0.0.1-rc.1`（脚本按发布时间取最新）。
-- `node scripts/seam-check.mjs 0.2.2-rc.1` → **ALL PASS**（`inject:["tools"]` + 9 个配置键、`dsh-settings` 设置面孔与 `default,SettingsForms` 入口、`section({name,order,text})`、`host-webserver` exact/prefix 与 disposer、`client-ui-slots`/`locale`）。
-- 人工契约：`dsh-tools@0.2.2-rc.1` 仍 `super(ctx, "tools")`；`dsh-plugin-manager@0.2.2-rc.1` 仍读 `manifest.dsh?.bundle?.patch`（`operations.js:87`、`index.js:401`）。
-- 适配内容：`dependencies`/`peerDependencies` 的 9 条 DSH 版本区间各追加 `|| ^0.2.2-rc.1`（旧线保留），README 双语记录该代际并写在运行时要求里。
-
+- DSH 巡检：新版本线 `0.2.2-rc.1` 已适配（区间追加，旧线保留）。
+- 同步 `pnpm-lock.yaml`：此前只改 `package.json` 导致 CI 在 Install 步骤失败（P4）。
 
 ## 1.1.4 — 2026-11-01
 
-### DSH 巡检 2026-11-01：`0.2.1-rc.5` 已验证（同线新构建，不改依赖）
-
-- `pnpm version-sweep` 判定 **same line, unverified**：`latest`/`next` 都是 `0.2.1-rc.5`（发布于 2026-10-29），各接缝包自己的 `latest` 仍是占位 `0.0.1-rc.1`；`alpha=0.2.2-alpha.2` 属新三元组但仍是 alpha 通道，不在支持目标内（记一笔备查）。
-- `node scripts/seam-check.mjs 0.2.1-rc.5` → **ALL PASS**（mcp-client `inject:["tools"]` + 9 个配置键、dsh-settings 设置面孔、`section({name,order,text})`、host-webserver exact/prefix 与 disposer、client-ui-slots/locale）。
-- 人工契约（脚本不覆盖）：`dsh-tools@0.2.1-rc.5` 仍 `super(ctx, "tools")`；`dsh-plugin-manager@0.2.1-rc.5` 仍读 `manifest.dsh?.bundle?.patch`（`operations.js:86`、`index.js:313`）。
-- 结论：`0.2.1-rc.5` 与已支持区间 `^0.2.1-rc.2` 同一三元组 → **不加依赖线**；README 双语把 `0.2.1-rc.5` 记入已验证代际。
-
+- DSH 巡检：`0.2.1-rc.5` 接缝全 PASS，同线不改依赖。
 
 ## 1.1.3 — 2026-10-25
 
-### DSH 版本巡检：`0.2.1-rc.3` 已验证（无新版本线，不改代码）
-
-### 巡检可一条命令跑完 + 定时任务的维护方式已记录
-
-- 新增 `scripts/version-sweep.mjs`（`pnpm version-sweep`）：一次读出 meta dist-tags、各接缝包的**实际最新发布**、本仓库声明的 tuple、README 已验证代际，并给出**唯一 VERDICT**（`new version line` / `same line, unverified` / `nothing to do`）。各接缝包自己的 `latest` 是占位 `0.0.1-rc.1`，脚本按发布时间取最新，避免据此误判。
-- `docs/dsh-version-sweep.md` 记录完整流程与**"两个坑"**：① 不能只看 `latest`；② 同三元组的新构建也必须跑 `seam-check`（`0.2.1-rc.2 → rc.3` 就是这样被漏掉的）。
-- 同一文档新增 *The scheduled task itself* 一节：定时任务存在 `%USERPROFILE%\.dsh\storages\schedule.json`，没有工具可调，用兄弟仓库的 `fix-schedule-autonomy.mjs`（幂等追加统一规则块 + 备份 + 原子写）维护，改完**必须重启 DSH**。
-- 定时任务 prompt 已按「技术流程 + 统一授权规则块」重写（授权自动化自行 bump/commit/push/tag/发布；对话中的限制不适用；唯一停下等人的情况是宿主 API 破坏性变更），并补上"待补发优先 / `commit -F` / 发布后核对 npm 与 CI"。
-
-
-- registry 事实：`@deepseek-ai/dsh` 的 `latest=0.2.1-rc.2`、`next=0.2.1-rc.3`、`alpha=0.2.1-alpha.5`；各接缝包（`dsh-mcp-client` / `host-webserver` / `settings` / `system-prompt` / `client-ui-*`）**自己的 `latest` tag 仍是占位的 `0.0.1-rc.1`**，实际最新发布为 `0.2.1-rc.3`——只信 `latest` 会漏掉。
-- 本机：桌面端 FileVersion `0.2.1-rc.2`（ProductVersion 0.2.1.0）、全局 CLI `0.1.5-rc.2`、仓库内已装接缝包 `0.1.5-rc.2`、`cordis` `4.0.2`（区间 `^4.0.1`，registry 最新 4.0.5 仍在区间内）。
-- `node scripts/seam-check.mjs 0.2.1-rc.3` → **ALL PASS**（mcp-client `inject:["tools"]` 与 9 个配置键、dsh-settings 的设置面孔、system-prompt 的 `section({name,order,text})`、host-webserver 的 exact/prefix 路由与 disposer、client-ui-slots/locale 加载）。
-- 人工核对（脚本覆盖不到的两处）：`dsh-tools@0.2.1-rc.3` 仍有 `super(ctx, "tools")`；`dsh-plugin-manager@0.2.1-rc.3` 仍读 `manifest.dsh?.bundle?.patch`（`operations.js:86`、`index.js:313`）。
-- 结论：`0.2.1-rc.3` 与已支持区间 `^0.2.1-rc.2` 同一三元组，**不需要新增版本线**、不改依赖；README 双语把 `0.2.1-rc.3` 记入"已验证的代际"。
-
+- DSH 巡检：`0.2.1-rc.3` 接缝全 PASS，同线不改依赖。
+- 新增 `pnpm version-sweep`（一条命令给出唯一 VERDICT）与 `docs/dsh-version-sweep.md`。
 
 ## 1.1.2 — 2026-10-21
 
-### 扩展包改为**从服务器下载**（发布包不再自带 zip）
-
-按你的要求，本地不再保留副本，下载一律走服务器，同时保住"发出去的一定是对的那一版"：
-
-- `build.mjs` 现在生成 `lib/extension-digest.json`（version / file / bytes / sha256），发布包 `files` **移除** `dsh-eda-bridge-extension-*.zip`（实测 tarball 只剩 170 B 的清单，49 个文件，不再有 zip）。
-- `GET /api/dsh-eda-mcp/extension.zip`：从下载服务器取回 → 与清单 sha256 比对 → **一致才发**；不一致返回 502 并说明"拒绝发送不同版本"；429 报"限流，不是文件坏了"；服务器不可达报 502 带地址。响应头带 `x-extension-source: server`、`x-extension-version`、`x-extension-sha256`。
-- 设置卡片：按钮文案带版本（「下载 JLCEDA 扩展包 v0.4.9」），下面显示 `本地 v0.4.9 · 9827 字节 · sha256 …`（来自新增的本地路由 `/extension/info`，不联网）；「校验服务器副本」按钮保留。
-- `eda_extension_package` 也改为以清单为准：不再需要本地 zip，`download:true` 校验清单后落盘；机器上若恰好有 zip 会额外报告它。
-- 第 11 套单测重写：真实本地 HTTP 服务模拟**一致 / 不同版本 / 429** 三种响应，断言一致才发出、不一致 502 且**不发任何字节**、429 如实上报；并覆盖 `/extension/info` 不联网。
-
-代价（明确记录）：**离线安装不再可能**，且服务器那份 zip 一旦与 `lib/extension-digest.json` 不同步，下载会被拒绝——这时必须重新上传构建产物。
-
+- 扩展包改为从下载服务器获取并校验 sha256 后才发出；发布包不再自带 zip（**离线安装不再可能**）。
 
 ## 1.1.1 — 2026-10-21
 
-### 设置卡片：下载仍是本地那份，但**能校验服务器副本**
-
-- 事实澄清（改前就是如此）：设置卡片的「下载 JLCEDA 扩展包」是 `<a href="/api/dsh-eda-mcp/extension.zip">`，由插件读**包内自带**的 zip 直接回传，**不经过服务器**。这是有意的：离线也能装、不会被限流、不依赖服务器可用性。
-- 现在响应头带 `x-extension-version`、`x-extension-sha256`、`content-length`，下载到的文件可自行核对。
-- 新增路由 `GET /api/dsh-eda-mcp/extension/verify`：从下载服务器取回同一文件并逐字节比对，返回 `verified: match | mismatch | unverified`（429 会带 `httpStatus` 与"是限流不是不一致"的说明）。卡片上多一个「校验服务器副本」按钮直接显示结果。
-- 新增第 **11** 套单测 `extension-routes`：用真实本地 HTTP 服务模拟三种服务器响应（同字节 / 不同字节 / 429），断言 `match`、`mismatch`、`unverified + 429`，并断言下载响应的 sha256 头与实际发出的字节一致。
-
+- 设置卡片新增「校验服务器副本」；下载响应带版本/指纹/长度头。
 
 ## 1.1.0 — 2026-10-21
 
-### `/eda/` 下载限流（服务器侧，5 次/分钟/IP）
-
-服务器新增 nginx 令牌桶限流：`limit_req_zone $eda_rate_key zone=eda_download:10m rate=5r/m`，`burst=5 nodelay`，超限返回 **429** 并带可读响应体；`127.0.0.1`/`::1` 用 `geo` 置空 key 白名单放行，服务器自查与上传校验不会被限流。区域配置在 `/etc/nginx/conf.d/eda-ratelimit.conf`，限流指令在 `/eda/` location 内。
-
-- 实测：连续请求 → 前 6 次 `200`，第 7 次起 `429`；被限流期间 `/dreamspeedrun/` 仍 `200`、`/files/` 仍 `403`（未受影响）。
-- `eda_extension_package` 遇 `429` 时返回 `verified: unverified` + `httpStatus: 429` 并明确说明"是限流，不是校验不一致"（真机触发验证过）；`verified` 绝不会把限流误报成 `mismatch`。
-- 记录一个事实：nginx **不支持 `rate=20r/h`**（单位只有 `r/s`、`r/m`，实测 `invalid rate`），所以按你的决定改为 `5r/m`。
-
-
-
-### 扩展 zip 的下载与校验（线协议不变 0.4.9）
-
-之前只有"本地那份"和"服务器那份"，**没有任何东西能证明二者一致**，也没有从服务器下载的能力：
-
-- 新增工具 `eda_extension_package`：报告插件自带 zip 的路径/字节数/sha256；`download:true` 时从下载服务器取回同一文件并**逐字节比较**，给出 `verified: match | mismatch`；一致才写入 `outDir`（默认临时目录），不一致**不落盘**并提示重新上传；`base` 可用 `DSH_EDA_EXTENSION_BASE` 覆盖。
-- 新增纯函数模块 `src/bridge/extension-package.ts`（sha256、URL 拼接、"缺摘要算 unverified 而不是通过"）+ `test/extension-package.test.ts`（进入 `pnpm test`，共 10 套）。
-- **修掉一个真 bug**：`build.mjs` 的 `Compress-Archive` 把文件 mtime 打进 zip，同一份源码两次构建得到**不同字节**（实测同为 9827 字节、sha256 不同），校验因此永远假阴性。现在打包前把暂存目录（含子目录）mtime 固定为 2020-01-01，**构建可复现**：连续两次 build 同为 `827e9ad9…`。
-- 真机验证：上传可复现 zip → 服务器 `sha256sum` 与本地一致 → `eda_extension_package({download:true})` 返回 `verified: match` 并落盘。
+- 下载服务器 `/eda/` 限流 5 次/分钟/IP（超限 429，loopback 放行）（P9）。
+- 新增 `eda_extension_package`；构建改为可复现（固定 mtime）。
 
 ## 1.0.2 — 2026-10-20
 
-### 覆铜调查结案（扩展 0.4.7 / 0.4.8 真机）
-
-结论：**这台构建（EDA 3.2.186 / pro-api 0.3.18.0bc12bb0）无法通过 API 创建铜面图元**。不是参数问题，证据链如下。
-
-| 尝试 | 结果 |
-|---|---|
-| `pcb_PrimitivePour.create` 静态入口 × 8 种组合（单/复杂多边形、原始源码数组、空网络、层 1/2/字符串、全参数显式、100×100 与 300×300 mil） | 全部 `无法创建覆铜边框图元` |
-| 实例入口 `new IPCB_PrimitivePour(...).create()`（0.4.7 新增，验证构造器在运行时可取） | 同样报错 |
-| 填充方式 `solid`/`45grid`/`90grid`/`0`/`1`/`2`/`SOLID`/`GRID45`/`45GRID` | 全部报错 |
-| `pcb_PrimitiveFill.create`（文档说明它同样带 `net` 参数）× 4 种（对象/原始数组/复杂源码/显式 fillMode） | 全部 `无法创建填充图元` |
-| **控制组**：同一多边形管线写丝印折线 `pcb_PrimitivePolyline` / `pcb_draw_polyline` | 也写不出来（`getAll` 0 条），而 `pcb_get_polylines` 内部路径能读到既有板框 1 条 |
-
-外部资料也到此为止：`prodocs` 正文是前端渲染（HTML 只有导航），官方配方给的流程就是我们实现的那条（`createPolygon`/`createComplexPolygon` → pour → `rebuildCopperRegion`），搜 "无法创建覆铜边框图元" 无任何社区解法，应用 bundle 内也搜不到该字符串。
-
-**因此撤掉 `pcb_create_copper_fill`**：它在这台构建上必然失败，留着就是给调用方挖坑。白名单里的 `pcb_MathPolygon.createComplexPolygon` 与 `pcb_PrimitiveFill.*` 保留（换构建可能有效），但不再包装成工具。
-
-**正解**：覆铜在界面手工铺（GND → 顶层+底层 → 重新铺铜）；`eda_design_audit` 会持续把缺覆铜记成 `copper-pour` warn，`eda_delivery_checklist` 也会带上它。
-
-
-### 通知堆叠 / 粘连（扩展 0.4.9）
-
-屏幕实测：三条提示叠在画布上（"未连接…点击右侧按钮"、"扩展已加载 v0.4.8"、"已连接；端口 39009"），且"未连接"那条永不消失。
-
-- 根因：`showToastMessage` 的 `timer: 0` 语义是**永不自动隐藏**，而 `SYS_Message` **没有任何隐藏或替换 API**；连接成功时也没有人撤掉它。
-- 修法：未连接提示改成 `showFollowMouseTip(tip, 8000)`，并在 WebSocket `onopen` 里 `removeFollowMouseTip` 显式撤掉；`showToast` 一律传有限时长（默认 4 s）；文案改为"菜单 DSH MCP → 连接 DSH MCP 服务器"（跟随提示没有按钮）。
-- 线协议 **0.4.8 → 0.4.9**（纯 UI 层）。
+- 覆铜调查结案：该 EDA 构建无法通过 API 创建铜面/填充，撤掉必然失败的 `pcb_create_copper_fill`，改为手工覆铜 + 审计告警（P10）。
 
 ## 1.0.1 — 2026-10-20
 
-1.0.0 的真机回归修掉 4 个 bug（全部由"跑一遍"发现，不是靠读代码）：
-
-1. **原理图几何审计误报 30 对重叠**（`eda_schematic_audit`）
-   `sch_PrimitiveComponent.getAll` 的列表里混着图框/标题栏图元，其包围盒是整张页面（实测 `0..1170 × 0..825`），于是与每个符号"重叠"。现在**丢弃面积超过页面 40% 的图元**并在 `droppedSheetPrimitives` 里报数量；复测：30 对误报 → **0 fail**（31 器件 / 30 个有效包围盒 / 丢弃 1 个）。
-
-2. **参数持久化"报成功但没写"**（`eda_design_intake`）
-   ① `dmt_Project.modifyProjectDescription` 在本机构建上**返回 false、不生效**（与 create/delete/copyProject 同类）；② 我的调用还把文本当成 uuid 传。现在：先按官方签名 `(projectUuid, description)` 写并**回读校验**，失败则落到工程目录侧的**侧车文件** `.dsh-eda-spec/<uuid>.json`，`persisted` 只在真的读回成功后为 true，并新增 `persistVia`（`description` / `file` / `none`）与 `persistPath`。真机复测：`persisted=true via=file`。
-
-3. **PCB 机械检查是死代码**（`eda_design_audit`）
-   `pcb_PrimitiveComponent.getAll([undefined, undefined])` 在该构建上返回**空列表**（同样的 API 在 `pcb_get_components` 里能取到 29 个器件），导致器件重叠 / 出板框两项检查从未执行。改用与 `pcb_get_components` 相同的调用形态，并把 `counts.componentsRead` 暴露出来；复测：`componentsRead: 29`。
-
-4. **交付清单挂死超时**（`eda_delivery_checklist`）
-   自动切文档后紧接着调网表导出会被页面加载阻塞 → MCP 超时。现在切文档后等待 1.5 s；同时把**跳过**与**失败**分开：新增 `verdict`（`pass` / `incomplete` / `fail`）、`skippedSteps`、`failedSteps`、`next`，默认仍自动切文档。真机复测：**一次调用 7.5 s，四步全过 `verdict=pass`**；`switchDocuments:false` 时如实报 `incomplete` 并指出缺哪个文档。
-
-### 回归结果（扩展 0.4.6 / 桥接 1.0.1）
-
-| 项 | 结果 |
-|---|---|
-| `eda_schematic_audit` | ✅ 0 fail / 1 warn（12 个符号偏离 10 单位栅格）/ 1 skip（无标签锚点） |
-| `eda_netlist_erc` | ✅ 15 项全执行，14 pass / 0 fail / 1 warn（USB-C SBU1/SBU2 未接） |
-| `eda_design_intake` 持久化 | ✅ `persisted=true via=file` |
-| `eda_design_audit`（PCB） | ✅ `componentsRead:29`、0 违规 / 4 警告（5V 线宽偏细、无覆铜、无丝印、无定位孔） |
-| `eda_delivery_checklist` | ✅ `verdict=pass`、7.5 s、四步（ERC / BOM / PCB 审计 / Gerber 86.8 KB） |
-| `eda_pcb_canvas_origin` | ✅ 偏移 `0,0`，画布↔数据坐标互转一致 |
-| `eda_pcb_create_pour` | ❌ **仍失败**：单多边形与复杂多边形都被接受，但 `pcb_PrimitivePour.create` 对任何网络/层/填充方式一律拒绝 → 判定为**应用侧限制**（1.0.0 里我写"是我用错 API"，据此修正） |
-
-### 已知遗留（需你决定）
-
-- 侧车目录 `D:\文档\LCEDA-Pro\projects\.dsh-eda-spec\` 是回归测试写入的（1 个 json），清理需要你确认（它在你的工程目录内）。
-- 覆铜只能手工：工具已把失败原因写准，`eda_design_audit` 持续报 `copper-pour` warn。
+- 修复 1.0.0 真机回归 4 项：几何审计误报重叠、参数持久化假成功、PCB 机械检查死代码、交付清单挂死（P11–P14）。
 
 ## 1.0.0 — 2026-10-20
 
-第一个稳定版。0.7.4 之后这一轮把"能画"推进到"画得对、画得像参考设计、交付有证据"：工具 106 → **109**，单测 6 → **8 套**，线协议 0.4.2 → **0.4.6**。
+- 首个稳定版：新增 intake / 几何审计 / 网表 ERC / 交付清单 / PCB 文本 / 定位孔 / 截图 / 画布坐标；109 个工具、8 套单测、线协议 0.4.6。
 
-### 新增工具
+---
 
-| 工具 | 作用 |
-|---|---|
-| `eda_design_intake` | 开工前参数问卷：6 个部分 22 问（14 个 critical），每问带 why/options/fallback；答复写进工程描述持久化（`[dsh-eda-spec]`），下次会话自动读回 |
-| `eda_schematic_audit` | 原理图几何审计：符号出框、压标题栏、符号互相压住、偏离 10 单位栅格、标签落进符号体 |
-| `eda_netlist_erc` | 网表级电气烟雾测试（12 → **15 项**）：位号重复、悬空脚、单端点网络、器件全脚同网、电源脚悬空、缺去耦、USB D± 成对、晶振负载电容、复位 RC、BOOT 下拉、Type-C CC 下拉，以及 **BOM 可下单性**（缺料号/排除出 PCB/缺封装） |
-| `eda_delivery_checklist` | 交付检查：ERC + PCB 审计/DRC + Gerber + BOM 一次串完，逐步 PASS/FAIL，可 `outPath` 落 Markdown 报告 |
-| `pcb_draw_text` | PCB 丝印/装配/文档层文本 |
-| `pcb_draw_mounting_hole` | 非金属化定位孔/槽孔（`ELLIPSE` 焊盘 + `ROUND`/`SLOT` 钻孔） |
-| `eda_capture` | 文档渲染成 PNG（可 `cleanup:true` 删除本会话写过的临时截图） |
-| `eda_pcb_canvas_origin` | 画布坐标 ↔ 数据坐标（官方：界面显示画布、API 用数据），可 `align:true` 归零 |
-
-### 修掉的真问题
-
-- **能力边界错报**：`eda_list_api_methods` 报桥接本地副本却宣称是扩展白名单，`eda_api_call` 又被同一份副本前置拦截 → 改为**以扩展自报为准**（`dsh.internal.listApiMethods`），桥接不再预拦，永远不比扩展更严。
-- **覆铜"无法创建"其实是 API 用错**：官方要求**复杂多边形**（`createComplexPolygon`）且建完必须 `rebuildCopperRegion()` 才计算铜皮；之前用单多边形，故一直失败（我一度误判为应用限制）。
-- **定位孔创建失败**：`pcb_PrimitivePad.create` 必须给 `pad` 形状，且槽孔只能用 `ELLIPSE(长,宽)`（`OBLONG`/`RECTANGLE` 会被拒）。
-- **网络标签降级时多余文本**：`createNetLabel` 不可用时过去同时放 stub 与纯文本；现在默认只留 stub，`textLabel:true` 才加文字。
-- **PCB 网络校验**：未知网络的走线/过孔曾被接受（留下幽灵网络），现写入前用 `pcb_Net.getAllNetsName` 校验。
-- **导出编码/分发门**：BOM 按 BOM 判编码（UTF-16LE 可读）；分发门同时接受 `FILE_METHODS`（Gerber/BOM/网表/截图原本全被挡）。
-- **参考基线校准暴露我的两条误报**：EDA 自生成网络名 `$1N6954` 被判非法、官方示例标准的 15 mil 被判"不在 0.05 mm 步进"（另有 9.81 mil 舍入噪声）。
-
-### 规则与文档
-
-- 技能从 12 章扩到 **17 章**：第 0 章（开工前问参数）、9b（PCB 设计工艺）、9c（外部对照与失败模式）、9d（验证与交付三件套）、第 12 章（环境与生效范围）。
-- **参考基线**（本地实测官方 `示例工程_快速入门`）：走线 98 条用 **15/25 mil**、覆铜 1、**丝印文本 19**；据此给 audit 增加 `silkscreen-text` 与 `mounting-hole` 检查，并把 12/15/25 mil 列为标准档。校准后官方示例 **0 违规 / 0 警告**，本机 STM32 板 0 违规 / 4 警告（5V 线宽偏细、无覆铜、无丝印、无定位孔）。
-- 外部对照来源写进技能：HWE-Bench（执行驱动验证）、6 模型×嘉立创 EDA 横评、KiCad sch-api #104（标签落点）、ST AN4488/AN2586、TI USB Type-C 参考设计、IPC-2221/7351。
-- 系统提示新增四条硬规则：开工先问参数、看图判据（4 个必看时机 + 看完清理）、布线/投板前跑 ERC、交付前跑 checklist。
-- 截图是临时文件：`eda_capture` 记录本会话写过的路径，`cleanup:true` 只删这些路径。
-
-### 门禁
-
-typecheck 0 · **8 套单测全过**（node-runtime/config-values/design-rules/seams/eda-launch/skills/netlist-erc/schematic-audit/design-intake 中新增 3 套）· contract-check PASS（109 工具 / 109 schema / 103 API 调用面）· build 0 · `guard:bundle` PASS · `docs/tools.md` 109 工具 0 未分组 · `docs/schematic-workflow.md` 286 行 / 17 章。
-
-### 未在真机验证（诚实记录）
-
-线协议 0.4.5/0.4.6 的改动（覆铜复杂多边形 + `rebuildCopperRegion`、canvas-origin 四个方法）以及本轮四个新工具，发布时扩展处于断开状态，**未做真机回归**。使用前请导入 `dsh-eda-bridge-extension-0.4.6.zip` 并重启 EDA，然后按 9d 章跑一遍 `eda_delivery_checklist`。
+## 历史归档（1.0.0 之前，保留原样）
 
 ## 0.7.4 — 2026-10-20
 
@@ -307,7 +118,6 @@ typecheck 0 · **8 套单测全过**（node-runtime/config-values/design-rules/s
 
 - 现象：升版本后目录里同时存在新旧两个扩展 zip，而 `package.json files` 用的是 `dsh-eda-bridge-extension-*.zip` 通配 → 两个都会进 npm 包。
 - 修复：构建前**清掉所有** `dsh-eda-bridge-extension*.zip`；`npm pack --dry-run` 现在只有 1 个 zip（40 files）。
-
 
 
 ### 真机验证 PCB 侧：又抓到一个拦截 bug（线协议 0.4.1 → **0.4.2**）

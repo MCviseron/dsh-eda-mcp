@@ -54,7 +54,8 @@
     "CONTRIBUTING.md",
     "LICENSE",
     "README.md",
-    "README.zh.md"
+    "README.zh.md",
+    "AGENTS.md"
   ],
   "dsh": {
     "bundle": {

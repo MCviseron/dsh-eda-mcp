@@ -1,0 +1,99 @@
+# 踩坑与根因档案（Pitfalls）
+
+> 本文件保存**根因、误判过程与证据**；`CHANGELOG.md` 只保留每个版本的一行要点。
+> 改动相关模块前，先读与本任务相关的条目，避免重犯。编号 P1… 供 CHANGELOG 与代码注释引用。
+
+## 发布 / 校验链路
+
+### P1 扩展 zip 的 sha256 校验长期失败（issue #4）
+
+- **症状**：用户下载 `dsh-eda-bridge-extension-0.4.9.zip` 得到 `827e9ad9…`，插件要求 `518fef20…`；1.1.3 起每个版本都中招。
+- **根因**：`build.mjs` 用 PowerShell `Compress-Archive` 打包，条目 mtime 被写成**本地时区**的 DOS 时间戳。本机 UTC+8 与 CI（UTC）对同一份源码产出**同大小、不同字节**的 zip；服务器放本机构建的、发布包内嵌 CI 构建的指纹。
+- **误判**：本地 `eda_extension_package(download:true)` 一直是 `match` —— 它比的是「本地 digest vs 本地 zip」，两者自洽，从未与发布包比对（自证陷阱）。
+- **处理**：`scripts/zip.mjs` 自写确定性 zip（store、条目排序、固定 DOS 时间、自算 CRC32）；`scripts/extension-digest.expected.json` 钉死期望指纹，不符即**构建失败**；`docs/release.md` 增加「发布后从 tarball 回读指纹并与服务器文件比对」。
+- **证据**：三次构建含 `TZ=UTC` 均为 `dc994bd1…`（37044 B）；1.1.10 起包内指纹 = 服务器 HTTP 拉取指纹。
+
+### P2 升级桌面端后安装插件直接崩溃（issue #2）
+
+- **症状**：`DesktopHostFatalError: 1 required plugin did not activate`，十几项插件卡在 `systemPrompt`/`tools`。
+- **根因**：`dependencies` 用 `^0.2.1-rc.2` 这类宽区间，profile 里上一个代际的 `pnpm-lock.yaml`（锁 `0.2.1-rc.3`）**合法**复用旧官方包；旧代际插件提供不了新宿主的服务 → 依赖链整体阻塞。
+- **处理**：运行时区间收紧为已验证代际（`^0.2.1-rc.5 || ^0.2.2-rc.1 || ^0.2.3-alpha.1`）；`dsh-system-prompt`/`dsh-host-webserver` 移出 `dependencies`（运行时未引用，纯类型）。
+- **A/B 证据**：种子锁 rc.3 后装 1.1.3 → 仍解析 rc.3；装 1.1.7 → 解析当前线。
+
+### P3 同一依赖既写 dependencies 又写 optional peer（1.1.6 的回归）
+
+- **症状**：干净环境安装后 `node_modules/.pnpm` 里只有 `schemastery`，`dsh-mcp-client`/`dsh-settings` **没有安装**。
+- **根因**：pnpm 认为 optional peer 已满足，于是不再安装同名 dependency；插件转而完全依赖 profile 恰好能解析到宿主副本（未经验证的行为变化）。
+- **处理**：1.1.7 回退该写法，只保留「收紧范围」这项实质修复。**教训：元数据改动必须用真实安装验证，不能只读 lock 差异。**
+
+### P4 只改 package.json 不刷新 lockfile → CI 在 Install 失败（v1.1.5）
+
+- **症状**：三个 CI run 全挂，失败步骤是 `5. Install`，不是测试。
+- **根因**：workflow 用 `--frozen-lockfile`，改了依赖区间却没更新 `pnpm-lock.yaml`。
+- **处理**：`pnpm install --lockfile-only` 后提交 lockfile；此后每次改区间都要跑一次并本地验证 `--frozen-lockfile`。
+
+### P5 接缝测试的假绿灯（SKIP 当 PASS）
+
+- **症状**：`DSH_SEAM_ROOT` 指向空目录时，`test/seams.test.ts` 打印若干 `SKIP` 后仍输出 `ALL PASS`。
+- **根因**：缺包走 `continue`，不计入失败；安装只完成一半时会被读成「全部通过」，足以让未验证的版本线被采纳。
+- **处理**：缺包即 **FAIL** 并计入失败数（空目录实测由 `SKIP + ALL PASS` 变为 `4 FAILED`）。
+
+### P6 镜像滞后被误读为「不兼容」
+
+- **症状**：`seam-check 0.2.3-alpha.1` 报 `ERESOLVE`/`notarget`，形态与不兼容一模一样。
+- **根因**：本机 npm 默认源是 `registry.npmmirror.com`，当时还没同步该 alpha 版本。
+- **处理**：探针显式走官方源 `npm_config_registry=https://registry.npmjs.org/`；`seam-check` 在 `notarget/ERESOLVE` 时打印实际 registry 并给出重试命令。
+
+### P7 npm 元数据先到、tarball 后到
+
+- **症状**：`dist-tags.latest` 已是新版本，但 `…/-/dsh-eda-mcp-<ver>.tgz` 仍 404 数分钟。
+- **处理**：发布核对以 **tarball 200** 为准，轮询到 200 才收工（历史上最长约 6–8 分钟）；期间不要判定发布失败、更不要回退 tag。
+
+## 宿主 / 进程生命周期
+
+### P8 桥进程阻止桌面端安装更新
+
+- **症状**：点官方更新 → 「更新未安装」，应用继续跑旧版；插件关掉后更新成功。
+- **根因 a**：桥用**安装目录**的 `resources/runtime/.../node.exe` 启动，该文件属安装包 payload，进程活着安装器无法替换。
+- **根因 b**：Host 退场预算 5 s，超时被强杀 → 不发 `shutdown-complete` → 桌面壳抛 `DesktopHostUncleanExitError` → 安装器根本没跑。桥的 `server.close(cb)` 会被 WebSocket 长连接挂住。
+- **处理**：`resolveBridgeRuntime` 优先 `~/.dsh/dsh-runtimes/.../node.exe`（与 payload 二进制 sha256 相同）；`shutdown()` 关 socket 后立即 `process.exit(0)`，并监听 stdin `close` 与 `disconnect`（实测 8.2 ms 退出）。
+
+## EDA 侧能力与 API 事实
+
+### P9 nginx `limit_req` 的单位只有 `r/s` 和 `r/m`
+
+- 写 `rate=20r/h` 直接 `nginx: [emerg] invalid rate`；最终按窗口定 `5r/m`、`burst=5 nodelay`，超限 429，loopback 用 `geo` 置空 key 放行。
+
+### P10 该 EDA 构建无法通过 API 创建铜面/填充（EDA 3.2.186 / pro-api 0.3.18.0bc12bb0）
+
+- **证据**：`pcb_PrimitivePour.create` 静态 8 种组合、实例入口、9 种填充方式、`pcb_PrimitiveFill.create` 4 种变体全部被拒；**控制组**写丝印折线同样失败 → 应用侧限制，不是参数问题。
+- **处理**：撤掉必然失败的 `pcb_create_copper_fill`（白名单原语保留），覆铜改为手工，`eda_design_audit` 持续报 `copper-pour` 警告。
+
+### P11 几何审计把整页图元当器件（误报 30 对重叠）
+
+- **根因**：`sch_PrimitiveComponent.getAll` 混入图框/标题栏图元，包围盒是整张页面（`0..1170 × 0..825`）。
+- **处理**：丢弃面积超过页面 40% 的图元并在 `droppedSheetPrimitives` 报数量（30 对误报 → 0）。
+
+### P12 参数持久化「报成功但没写」
+
+- **根因**：`dmt_Project.modifyProjectDescription` 在本机构建返回 false、不生效；调用还曾把文本当 uuid 传。
+- **处理**：按官方签名写入并**回读校验**；失败落侧车文件 `.dsh-eda-spec/<uuid>.json`，`persisted` 只在读回成功后为 true，并暴露 `persistVia`/`persistPath`。
+
+### P13 PCB 机械检查是死代码
+
+- **根因**：`pcb_PrimitiveComponent.getAll([undefined, undefined])` 返回空列表（同一 API 在 `pcb_get_components` 里能取到 29 个器件）。
+- **处理**：改用与 `pcb_get_components` 相同的调用形态，并暴露 `counts.componentsRead` 供核对。
+
+### P14 交付清单切文档后挂死
+
+- **根因**：`openDocument` 后立即导网表，被页面加载阻塞 → MCP 超时。
+- **处理**：切文档后等待 1.5 s；结果区分 `skippedSteps` 与 `failedSteps`，给出 `verdict`（pass/incomplete/fail）。
+
+### P15 扩展通知堆叠且永不消失
+
+- **根因**：`showToastMessage(..., 0)` 表示**永不自动关闭**，而 `SYS_Message` 没有 hide/remove 接口。
+- **处理**：改用 `showFollowMouseTip(tip, 8000)` + 在 `onopen` 里 `removeFollowMouseTip`；`showToast` 一律传有限时长。
+
+### P16 mcp-client 的单次关闭预算
+
+- 事实：`@deepseek-ai/dsh-mcp-client` 的 `GENERATION_CLOSE_TIMEOUT_MS = 5e3`，每次 generation 关闭最多等 5 s。桥必须自己**毫秒级**退场，否则叠加多个 MCP 子进程就会吃光 Host 的 5 s 总预算（见 P8）。

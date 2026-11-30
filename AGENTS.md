@@ -1,0 +1,63 @@
+# AGENTS.md — 在本仓库工作的规则
+
+> 适用于任何在本仓库动手的 agent（含定时巡检任务）。人类协作者也建议按同样顺序读。
+
+## 1. 动手前的必读顺序（硬性）
+
+1. **`docs/project-status.md`（必须完整读完）** — 现状、模块地图、命令、服务器、限制。约 100 行，一次 `read` 可读全。
+2. **`docs/pitfalls.md`（必须完整读完）** — 根因档案 P1…P16。改到相关模块时，先对照该条，避免重犯。约 100 行。
+3. 任务相关的专项文档：发版 → `docs/release.md`；DSH 版本巡检 → `docs/dsh-version-sweep.md`；工具行为 → `docs/tools.md`；PCB 规则 → `docs/design-rules.md`；原理图作业 → `docs/schematic-workflow.md`。
+
+**规则：未完整读完 1 与 2 之前，不要修改代码、不要打 tag、不要发布。**
+若这两个文档与代码不一致，先修文档或在回复中指出，不要让它们停留在错误状态。
+
+## 2. 读取方式
+
+- 用 `read` 读全文（默认 2000 行上限，两篇都在范围内）；需要定位时再用 `grep` 找关键词（如 `P8`、`seam-check`、`limit_req`）。
+- `docs/project-status.md` 的「文档地图」一节是索引；新增文档时**必须**在那里登记，否则视为未完成。
+- 每次开工先确认三处与代码一致：`package.json` 的 `scripts`/`files`/版本、`src/` 目录树、`docs/` 目录列表。
+
+## 3. 文档分工（不要写错地方）
+
+| 文档 | 写什么 |
+| --- | --- |
+| `CHANGELOG.md` | **只写要点**：每个版本 1–4 条，一条一行，说清「改了什么」。不写根因分析、不贴证据表 |
+| `docs/pitfalls.md` | 根因、误判过程、证据、处理办法（编号 P1…，新坑继续往后加） |
+| `docs/project-status.md` | 现状变化：新增模块/命令/路由/服务器事实/已知限制 |
+| `docs/release.md` / `docs/dsh-version-sweep.md` | 流程本身的变化 |
+
+提交前自检：`CHANGELOG` 里出现「根因」「实测三次」「A/B」这类内容 → 挪去 `docs/pitfalls.md`，CHANGELOG 只留一行结论。
+
+## 4. 验证纪律（最容易被违反的一条）
+
+- **不允许用「本地自证」当成结论**：本地 digest 与本地 zip 一致、本地 zip 与服务器一致，都不等于**发布包**里的指纹正确（P1 就是这么漏了 7 个版本）。凡涉及发布物，必须用发布/线上对象核对：
+  - 发布后回读 tarball：`npm pack dsh-eda-mcp@<ver>` → `tar -xzOf … package/lib/extension-digest.json`；
+  - 服务器文件用 HTTP 拉取后算 sha256，与上一步比对；
+  - npm 可见性以 **tarball 200** 为准（元数据先到、tarball 滞后数分钟，见 P7）。
+- 探针/安装类命令**显式指定官方源**：`npm_config_registry=https://registry.npmjs.org/`（本机默认是 npmmirror，滞后会被误读成不兼容，P6）。
+- 结构性结论要给证据行（文件:行号、命令输出、哈希），不接受「应该没问题」。
+
+## 5. 发布纪律
+
+- 人类会话里未明确要求时：**不打 `v*` tag、不改 `package.json` 版本**，改动记为 unreleased 并 commit/push。
+- 定时巡检任务按 `自动发版授权` 自行发版；两者冲突时以任务 prompt 的书面限制为准。
+- 改依赖区间必须同步 `pnpm-lock.yaml`（`pnpm install --lockfile-only`），否则 CI 在 Install 步骤失败（P4）。
+- 发版前跑 `pnpm check`（typecheck + 11 套测试 + contract-check + build + guard:bundle）；build 会校验扩展 zip 指纹钉死。
+- 发布失败（403/2FA/staged）不重试、不重复 bump：回退 tag，写 `docs/release-pending.md`。
+
+## 6. 代码约定
+
+- TypeScript strict；`@ts-nocheck` 只允许出现在 `src/bridge/index.ts`（历史遗留大文件）。
+- 注释写「为什么」，不写「做了什么」；不写冗余注释。
+- 纯逻辑放 `src/bridge/*.ts` 等可单测模块，`test/*.test.ts` 用 `node --experimental-strip-types` 直接跑，不引入测试框架。
+- 工具新增/改名要同步：`docs/tools.md`、README 工具数量、`docs/project-status.md` 的模块表。
+
+## 7. 常见任务的入口
+
+| 任务 | 先看 |
+| --- | --- |
+| 改工具行为 | `docs/project-status.md` §3、`docs/pitfalls.md` 相关条、`src/bridge/*` |
+| 改扩展/线协议 | `jlc-extension/`、P10、P15（线协议变更需人类确认） |
+| 发版 | `docs/release.md`、P1、P4、P7 |
+| 每周巡检 | `docs/dsh-version-sweep.md`、P5、P6 |
+| 排查「插件阻止更新」 | P8、P16 |
