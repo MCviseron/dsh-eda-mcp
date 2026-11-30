@@ -1,72 +1,99 @@
 # Changelog
 
-> 这里只记**要点**（每个版本 1–4 条）。根因、误判与证据见 `docs/pitfalls.md`（编号 P1…），
-> 现状与模块地图见 `docs/project-status.md`。1.0.0 之前为历史归档，保留原样。
+> 只记改动要点：这一版改了什么就写什么，不展开原因、证据与取舍。
+> 根因与误判见 `docs/pitfalls.md`，现状见 `docs/project-status.md`。1.0.0 之前为历史归档。
 
 ## 1.1.11 — 2026-11-29
 
-- DSH 巡检：`0.2.3-alpha.3` 接缝全 PASS、两处契约成立，同线不改依赖。
+- DSH 巡检：`0.2.3-alpha.3` 接缝与契约验证通过，未改依赖。
+- README 已验证代际补充 `0.2.3-alpha.3`。
 
 ## 1.1.10 — 2026-11-26
 
-- 修复 issue #4：扩展 zip 指纹与服务器文件不符 —— 改为确定性打包并钉死期望指纹，发布后回读 tarball 校验（P1）。
-- 桥进程不再占用安装目录的 node、退场改为立即退出，桌面端不再因本插件拒绝安装更新（P8）。
+- 扩展 zip 改为确定性打包（新增 `scripts/zip.mjs`）。
+- 新增 `scripts/extension-digest.expected.json`，构建期校验指纹。
+- 发布流程新增「从已发布 tarball 回读指纹」核对。
+- 桥进程改用 `~/.dsh/dsh-runtimes` 下的 node。
+- 桥进程退场改为立即退出，并监听 stdin `close` 与 `disconnect`。
 
 ## 1.1.9 — 2026-11-22
 
-- DSH 巡检：新版本线 `0.2.3-alpha.1` 已适配（区间追加 `|| ^0.2.3-alpha.1`，旧线保留）。
-- 巡检工具两处假绿灯修复：接缝缺包判 FAIL、`seam-check` 报出实际 registry（P5、P6）。
+- DSH 巡检：新增版本线 `0.2.3-alpha.1`，9 条依赖区间追加该线。
+- 接缝测试：缺少 seam 包由 SKIP 改为 FAIL。
+- `seam-check`：安装失败时打印实际使用的 registry 与重试命令。
 
 ## 1.1.8 — 2026-11-15
 
-- DSH 巡检：`0.2.2-rc.3` 接缝全 PASS，同线不改依赖。
+- DSH 巡检：`0.2.2-rc.3` 验证通过，未改依赖。
+- README 已验证代际补充 `0.2.2-rc.3`。
 
 ## 1.1.7 — 2026-11-09
 
-- 回退 1.1.6 的「同一依赖又写 dependencies 又写 optional peer」（pnpm 会判为已满足而不安装，P3）；保留收紧后的依赖范围。
+- 回退 1.1.6 中「同一依赖同时声明为 dependencies 与 optional peer」的写法。
+- 保留 1.1.6 收紧后的依赖范围。
 
 ## 1.1.6 — 2026-11-09
 
-- 修复 issue #2：旧 profile lock 复用旧代际官方包导致升级桌面端后启动崩溃；收紧依赖范围，并把两个运行时未引用的官方包移出 `dependencies`（P2）。
+- DSH 依赖范围收紧为已验证代际。
+- `dsh-system-prompt`、`dsh-host-webserver` 移出 `dependencies`。
+- README 双语新增「升级桌面端后安装崩溃」排查段。
 
 ## 1.1.5 — 2026-11-08
 
-- DSH 巡检：新版本线 `0.2.2-rc.1` 已适配（区间追加，旧线保留）。
-- 同步 `pnpm-lock.yaml`：此前只改 `package.json` 导致 CI 在 Install 步骤失败（P4）。
+- DSH 巡检：新增版本线 `0.2.2-rc.1`，9 条依赖区间追加该线。
+- 同步 `pnpm-lock.yaml`。
 
 ## 1.1.4 — 2026-11-01
 
-- DSH 巡检：`0.2.1-rc.5` 接缝全 PASS，同线不改依赖。
+- DSH 巡检：`0.2.1-rc.5` 验证通过，未改依赖。
 
 ## 1.1.3 — 2026-10-25
 
-- DSH 巡检：`0.2.1-rc.3` 接缝全 PASS，同线不改依赖。
-- 新增 `pnpm version-sweep`（一条命令给出唯一 VERDICT）与 `docs/dsh-version-sweep.md`。
+- DSH 巡检：`0.2.1-rc.3` 验证通过，未改依赖。
+- 新增巡检脚本 `pnpm version-sweep`。
+- 新增 `docs/dsh-version-sweep.md`，含定时任务维护方式。
+- 重写定时任务 prompt。
 
 ## 1.1.2 — 2026-10-21
 
-- 扩展包改为从下载服务器获取并校验 sha256 后才发出；发布包不再自带 zip（**离线安装不再可能**）。
+- 扩展包改为从下载服务器获取，校验 sha256 后才发出。
+- 发布包不再自带 zip，改为只带 `lib/extension-digest.json`。
+- 新增本地路由 `/extension/info`；设置卡片显示版本、字节数与指纹。
+- `eda_extension_package` 改为以清单为准。
+- 重写第 11 套单测，覆盖一致 / 不一致 / 429 三种服务器响应。
 
 ## 1.1.1 — 2026-10-21
 
-- 设置卡片新增「校验服务器副本」；下载响应带版本/指纹/长度头。
+- 下载响应新增 `x-extension-version`、`x-extension-sha256` 头。
+- 新增路由 `GET /api/dsh-eda-mcp/extension/verify`。
+- 设置卡片新增「校验服务器副本」按钮。
+- 新增第 11 套单测 `extension-routes`。
 
 ## 1.1.0 — 2026-10-21
 
-- 下载服务器 `/eda/` 限流 5 次/分钟/IP（超限 429，loopback 放行）（P9）。
-- 新增 `eda_extension_package`；构建改为可复现（固定 mtime）。
+- 服务器 `/eda/` 增加限流（5 次/分钟/IP，超限 429）。
+- 新增工具 `eda_extension_package`。
+- 新增 `src/bridge/extension-package.ts` 及其单测。
+- 构建改为可复现（固定暂存目录 mtime）。
 
 ## 1.0.2 — 2026-10-20
 
-- 覆铜调查结案：该 EDA 构建无法通过 API 创建铜面/填充，撤掉必然失败的 `pcb_create_copper_fill`，改为手工覆铜 + 审计告警（P10）。
+- 覆铜调查结案：本机 EDA 构建无法通过 API 创建铜面与填充。
+- 撤掉工具 `pcb_create_copper_fill`。
 
 ## 1.0.1 — 2026-10-20
 
-- 修复 1.0.0 真机回归 4 项：几何审计误报重叠、参数持久化假成功、PCB 机械检查死代码、交付清单挂死（P11–P14）。
+- 修复 `eda_schematic_audit` 误报重叠（丢弃整页图元）。
+- 修复 `eda_design_intake` 持久化假成功（回读校验 + 侧车文件）。
+- 修复 `eda_design_audit` PCB 机械检查未执行。
+- 修复 `eda_delivery_checklist` 切文档后挂死（等待 + verdict 区分跳过与失败）。
 
 ## 1.0.0 — 2026-10-20
 
-- 首个稳定版：新增 intake / 几何审计 / 网表 ERC / 交付清单 / PCB 文本 / 定位孔 / 截图 / 画布坐标；109 个工具、8 套单测、线协议 0.4.6。
+- 新增工具：`eda_design_intake`、`eda_schematic_audit`、`eda_netlist_erc`、`eda_delivery_checklist`、`pcb_draw_text`、`pcb_draw_mounting_hole`、`eda_capture`、`eda_pcb_canvas_origin`。
+- 能力边界改为以扩展自报为准，桥接不再预拦截。
+- 修复定位孔创建、网络标签降级多余文本、PCB 网络校验。
+- 工具 106 → 109，单测 6 → 8 套，线协议 0.4.2 → 0.4.6。
 
 ---
 

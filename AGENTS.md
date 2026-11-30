@@ -21,12 +21,12 @@
 
 | 文档 | 写什么 |
 | --- | --- |
-| `CHANGELOG.md` | **只写要点**：每个版本 1–4 条，一条一行，说清「改了什么」。不写根因分析、不贴证据表 |
+| `CHANGELOG.md` | 只写改动要点：这一版改了什么都列出来，但不展开原因、证据、取舍与推导 |
 | `docs/pitfalls.md` | 根因、误判过程、证据、处理办法（编号 P1…，新坑继续往后加） |
 | `docs/project-status.md` | 现状变化：新增模块/命令/路由/服务器事实/已知限制 |
 | `docs/release.md` / `docs/dsh-version-sweep.md` | 流程本身的变化 |
 
-提交前自检：`CHANGELOG` 里出现「根因」「实测三次」「A/B」这类内容 → 挪去 `docs/pitfalls.md`，CHANGELOG 只留一行结论。
+提交前自检：`CHANGELOG` 里出现「根因」「实测」「A/B」「为什么」这类内容 → 挪去 `docs/pitfalls.md`；要点本身不要漏。
 
 ## 4. 验证纪律（最容易被违反的一条）
 
