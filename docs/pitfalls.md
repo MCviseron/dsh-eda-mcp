@@ -68,6 +68,7 @@
 
 - **证据**：`pcb_PrimitivePour.create` 静态 8 种组合、实例入口、9 种填充方式、`pcb_PrimitiveFill.create` 4 种变体全部被拒；**控制组**写丝印折线同样失败 → 应用侧限制，不是参数问题。
 - **处理**：撤掉必然失败的 `pcb_create_copper_fill`（白名单原语保留），覆铜改为手工，`eda_design_audit` 持续报 `copper-pour` 警告。
+- **更新（2026-12，v4.1.126 实测）**：此为 3.2.186 构建专属限制。v4.1 的 `pcb_PrimitivePour.create` + `rebuildAllCopperRegions` 已成功创建 GND 顶/底层覆铜（`Poured` 铜皮），不再是死路——签名与流程见 P23。
 
 ### P11 几何审计把整页图元当器件（误报 30 对重叠）
 
@@ -142,3 +143,12 @@
 - **极速引擎默认线宽低于仓库规则**：信号 5mil（< 6mil 设计下限，实测 49 条需批量 `pcb_PrimitiveLine.modify(id,{lineWidth:6})` 加宽）、电源 10mil（< 16mil 建议值，属警告级）。布线后必须跑 `eda_design_audit` 并按角色线宽复核。
 - **Slot Region × Track 间距残留**：连接器封装内的机械槽区（如 microSD 卡座）会被极速引擎的走线擦边（实测 3 条 SPI/GND）。DRC 内部 ID（如 `e12e38`）无法用 `pcb_Primitive.getPrimitivesBBox` 解析；移器件会断已布走线，盲改走线风险更大——属 GUI 精修项，如实记录。
 - **作业模型**：`startAutoRouting({optimization:2})` 立即返回 `{jobId}`；`getAutoJobStatus` 轮询（1.5s 间隔 + `sys_Timer`）；只有 `state:completed` 提交几何。实测 28 网络 824 走线约 3-15s 完成。
+
+## v4.1 PCB 精修 API 实测（2026-12 MusicPlayer 验收）
+
+### P23 v4.1 支持 API 铺铜/丝印/定位孔（P10 是旧构建专属）
+
+- **铺铜**：`pcb_MathPolygon.createPolygon([x1,y1,'L',x2,y2,…])` 构造覆铜轮廓（板框内缩 30mil 避板边）→ `pcb_PrimitivePour.create(net, layer, polygon, 'solid', false, name, priority, lineWidth, lock)` → `rebuildAllCopperRegions()` 才真正生成铜皮（返回 `Poured` 图元）。**net 不能传空**。GND 顶层(1)+底层(2) 实测成功，审计 `pours:2` 计入。
+- **丝印文本**：PCB 丝印是 `PCB_PrimitiveString`（搜 "String"；搜 "Text" 只命中 SCH_ 原理图文本）。`create(layer, x, y, text, fontFamily, fontSize, lineWidth, alignMode, rotation, reverse, expansion, mirror, lock)`——丝印用 layer 3（TOP_SILKSCREEN），官方示例 fontSize 45 / lineWidth 6 / alignMode 3（左下）。
+- **定位孔（NPTH）**：`pcb_PrimitivePad.create(layer, padNumber, x, y, rotation, ['ELLIPSE',d,d], '', ['ROUND',d], 0,0,0, metallization, padType)`。**必须放 layer 12（多层通孔）+ `metallization:false`**——我最初错放 layer 1，审计 `nonPlatedHoles` 只查 layer 12（`getAll(12,…)` 过滤 `metallization===false`），layer 1 的孔不计入、`mounting-hole` 警告持续；改 layer 12 后 3×3.2mm 角孔被认下。
+- **审计口径**：`eda_design_audit`/checklist 的 copper-pour / silkscreen-text / mounting-hole 三警告分别对应 `pours>0` / `silkCount>0` / `nonPlatedHoles>0`；实测三项全清，且铺铜/定位孔/丝印**未引入新 DRC 违规**。
