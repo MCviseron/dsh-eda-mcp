@@ -103,6 +103,6 @@ DSH Host ──MCP(stdio)──> lib/bridge.mjs（代理 + 增值层）
 | `docs/dsh-version-sweep.md` | 每周巡检流程与判定表 |
 | `docs/tools.md` | 工具参考（官方 3 + 增值 8） |
 | `docs/design-rules.md` | PCB 设计规则 |
-| `docs/schematic-workflow.md` | 原理图作业标准（DSH 技能内容） |
+| `docs/schematic-workflow.md` | 生成文档（`pnpm docs`）：源 = `src/skills-content.ts` 的 SKILL_PLAYBOOK |
 | `README.md` / `docs/README-en.md` | 中文主 / 英文镜像：安装、配置、已验证代际、排查 |
 | `CONTRIBUTING.md` | 开发流程 |
