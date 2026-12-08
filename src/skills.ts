@@ -18,14 +18,15 @@ export const EDA_SKILL_PROVIDER = 'dsh-eda-mcp'
 const EDA_SKILL_RANK = 500
 
 const DESCRIPTION =
-  'Draw or edit a JLCEDA Pro (EasyDraw Pro) schematic through the dsh-eda-mcp tools: grid-aligned manual placement, ' +
-  'signal-flow layout, net ports/labels instead of same-named wires, batch net-label placement, and netlist/DRC verification. ' +
-  'TRIGGER when: laying out or re-laying a schematic, connecting pins across a sheet, placing many net labels, ' +
-  'checking a schematic (netlist endpoints, DRC detail), or moving parts without losing designators. ' +
-  'DO NOT TRIGGER for PCB-only work (routing, copper pour, gerber) or for project/application control (launch, open, import, export).'
+  'Draw or edit JLCEDA Pro (EasyEDA Pro) schematics and PCBs through the dsh-eda-mcp tools on the official CLI route: ' +
+  'lceda-pro.help/discover/call plus the audit and delivery tools, grid-aligned manual placement, signal-flow layout, ' +
+  'write barriers, PNG visual review, and netlist ERC / DRC / delivery-checklist verification. ' +
+  'TRIGGER when: laying out or editing a schematic or PCB, connecting pins across a sheet, running ERC/DRC audits, ' +
+  'exporting deliverables (Gerber/BOM), or any JLCEDA editor automation through lceda-pro.call. ' +
+  'DO NOT TRIGGER for other CAD tools (KiCad/Altium) or for pure electronics theory questions with no editor work.'
 
 const WHEN_TO_USE =
-  'Use before touching a schematic sheet, and again whenever a layout or connectivity decision has to be made.'
+  'Use before touching a JLCEDA project, and again whenever a layout, connectivity or delivery decision has to be made.'
 
 /**
  * The skill body: the full project playbook (project → schematic → PCB → rules →
@@ -74,7 +75,7 @@ function candidate(): SkillCandidateLike {
     provider: EDA_SKILL_PROVIDER,
     rank: EDA_SKILL_RANK,
     locator: { kind: 'inline', skill: EDA_SKILL_NAME },
-    metadata: { plugin: 'dsh-eda-mcp', area: 'schematic' },
+    metadata: { plugin: 'dsh-eda-mcp', area: 'eda' },
   }
 }
 

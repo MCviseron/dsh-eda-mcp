@@ -1,4 +1,6 @@
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { decodeRegistryOutput, resolveExecutable } from './bridge/eda-launch.ts'
 
 /**
  * Runtime record of how the bridge child is doing, so a failure is readable
@@ -18,7 +20,7 @@ export interface BridgeDiagnosticsSnapshot {
   clientSettled: boolean
   /** Startup failure of the client fiber, with its cause chain. */
   clientStartupError: string | null
-  /** Last `/healthz` observation of the bridge. */
+  /** Last MCP initialize observation of a freshly spawned bridge. */
   bridgeHealth: 'unknown' | 'ok' | 'unreachable'
   /** Error text of the last failed probe. */
   probeError: string | null
@@ -52,12 +54,151 @@ export interface BridgeSelfTestResult {
   exitSignal: string | null
   stderr: string
   stdout: string
-  healthz: string
+  /** MCP initialize outcome: 'ok', or the failure text. */
+  handshake: string
   spawnError: string | null
   pid: number | null
 }
 
-const BRIDGE_PORT = 39009
+/** What one MCP stdio exchange with a freshly spawned bridge observed. */
+interface BridgeMcpProbe {
+  spawned: boolean
+  pid: number | null
+  spawnError: string | null
+  exited: boolean
+  exitCode: number | null
+  exitSignal: string | null
+  stdout: string
+  stderr: string
+  initialize: unknown | null
+  /** Parsed JSON payload of the tool result's first text content, when it is JSON. */
+  toolResult: unknown | null
+  /** Raw text of the tool result's first content entry. */
+  toolText: string | null
+  toolIsError: boolean
+  error: string | null
+}
+
+/**
+ * Spawn the bridge, run initialize, optionally one tools/call, then close stdin.
+ * The bridge contract (spec §5) exits within ~100ms of stdin end, so the kill
+ * below is only a backstop for a wedged child.
+ */
+async function bridgeMcpExchange(
+  command: string,
+  args: string[],
+  tool: { name: string; arguments: Record<string, unknown> } | null,
+  timeoutMs: number,
+): Promise<BridgeMcpProbe> {
+  const result: BridgeMcpProbe = {
+    spawned: false, pid: null, spawnError: null, exited: false, exitCode: null, exitSignal: null,
+    stdout: '', stderr: '', initialize: null, toolResult: null, toolText: null, toolIsError: false, error: null,
+  }
+  const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+  result.spawned = true
+  result.pid = child.pid ?? null
+
+  return await new Promise<BridgeMcpProbe>((resolve) => {
+    let settled = false
+    let buffer = ''
+    const timer = setTimeout(() => { finish(`timeout after ${timeoutMs}ms`) }, timeoutMs)
+
+    const write = (message: unknown): void => {
+      try { child.stdin.write(JSON.stringify(message) + String.fromCharCode(10)) } catch { /* child already gone */ }
+    }
+
+    const finish = (error: string | null): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (error !== null && result.error === null) result.error = error
+      try { child.stdin.end() } catch { /* already closed */ }
+      const killTimer = setTimeout(() => { try { child.kill() } catch { /* already gone */ } }, 1000)
+      child.once('exit', () => { clearTimeout(killTimer) })
+      // Resolve without waiting for the exit: the probe answer is what matters,
+      // and a wedged child must not hold the HTTP route open.
+      setTimeout(() => { clearTimeout(killTimer); resolve(result) }, 150)
+    }
+
+    child.once('error', (error) => {
+      result.spawnError = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
+      finish(result.spawnError)
+    })
+    child.once('exit', (code, signal) => {
+      result.exited = true
+      result.exitCode = code
+      result.exitSignal = signal ?? null
+      if (!settled) finish(`bridge exited (code ${code ?? 'null'}) before answering`)
+    })
+    child.stderr?.on('data', (chunk) => { result.stderr = (result.stderr + String(chunk)).slice(-2000) })
+    child.stdout?.on('data', (chunk) => {
+      result.stdout = (result.stdout + String(chunk)).slice(-2000)
+      buffer += String(chunk)
+      let newline = buffer.indexOf(String.fromCharCode(10))
+      while (newline !== -1) {
+        const line = buffer.slice(0, newline).trim()
+        buffer = buffer.slice(newline + 1)
+        newline = buffer.indexOf(String.fromCharCode(10))
+        if (line === '') continue
+        let message: { id?: unknown; result?: unknown; error?: { message?: string } }
+        try { message = JSON.parse(line) } catch { continue }
+        if (message.id === 1) {
+          if (message.error !== undefined) { finish('initialize failed: ' + (message.error.message ?? 'unknown')); return }
+          result.initialize = message.result ?? null
+          write({ jsonrpc: '2.0', method: 'notifications/initialized' })
+          if (tool === null) { finish(null); return }
+          write({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: tool.name, arguments: tool.arguments } })
+        } else if (message.id === 2) {
+          if (message.error !== undefined) { finish('tools/call failed: ' + (message.error.message ?? 'unknown')); return }
+          const envelope = message.result as { isError?: boolean; content?: Array<{ type?: string; text?: string }> } | undefined
+          result.toolIsError = envelope?.isError === true
+          const text = envelope?.content?.find(entry => typeof entry?.text === 'string')?.text ?? null
+          result.toolText = text
+          if (text !== null) {
+            try { result.toolResult = JSON.parse(text) } catch { /* not JSON: keep the raw text */ }
+          }
+          finish(null)
+        }
+      }
+    })
+
+    write({
+      jsonrpc: '2.0', id: 1, method: 'initialize',
+      params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'dsh-eda-mcp-host', version: '0' } },
+    })
+  })
+}
+
+/** Outcome of asking the bridge for eda_status (CLI path/version + editor connection). */
+export interface EdaStatusResult {
+  ok: boolean
+  /** Parsed eda_status payload (shape owned by the bridge; consumed tolerantly). */
+  status: unknown
+  raw: string | null
+  error: string | null
+}
+
+/**
+ * Resolve the CLI executable on the host side, reusing the bridge's pure
+ * resolver (spec §5 keeps eda-launch.ts as a resolver). This is the fallback
+ * answer when the bridge itself cannot be reached.
+ */
+export function resolveCliExecutable(override?: string): { executable: string; source: string } | null {
+  const resolved = resolveExecutable({
+    platform: process.platform,
+    env: process.env,
+    exists: existsSync,
+    registryQuery: (key, valueName) => {
+      const args = ['query', key]
+      if (valueName === '') args.push('/ve')
+      else if (valueName !== undefined) args.push('/v', valueName)
+      const query = spawnSync('reg.exe', args, { encoding: 'buffer', windowsHide: true, timeout: 3000 })
+      if (query.error !== undefined || query.status !== 0 || query.stdout === null) return undefined
+      return decodeRegistryOutput(query.stdout)
+    },
+  }, { executable: override })
+  return resolved === undefined ? null : { executable: resolved.executable, source: resolved.source }
+}
 
 export class BridgeDiagnostics {
   readonly snapshot: BridgeDiagnosticsSnapshot = {
@@ -114,72 +255,54 @@ export class BridgeDiagnostics {
     return { ...this.snapshot, clientFiberState: typeof state === 'number' ? state : this.snapshot.clientFiberState }
   }
 
-  /** Ask the bridge's own health endpoint over loopback. */
-  async probe(): Promise<'ok' | 'unreachable'> {
+  /**
+   * Health probe: spawn a throwaway bridge and complete the MCP initialize
+   * handshake. The WebSocket health endpoint is gone with the extension route;
+   * "the bridge answers initialize" is the new liveness signal.
+   */
+  async probe(command: string, args: string[]): Promise<'ok' | 'unreachable'> {
     this.snapshot.probedAt = Date.now()
-    try {
-      const response = await fetch(`http://127.0.0.1:${BRIDGE_PORT}/healthz`, { signal: AbortSignal.timeout(3000) })
-      if (!response.ok) {
-        this.snapshot.bridgeHealth = 'unreachable'
-        this.snapshot.probeError = `healthz responded ${response.status}`
-        return 'unreachable'
-      }
+    const exchange = await bridgeMcpExchange(command, args, null, 8000)
+    if (exchange.error === null && exchange.initialize !== null) {
       this.snapshot.bridgeHealth = 'ok'
       this.snapshot.probeError = null
       return 'ok'
-    } catch (error) {
-      this.snapshot.bridgeHealth = 'unreachable'
-      this.snapshot.probeError = error instanceof Error ? error.message : String(error)
-      return 'unreachable'
     }
+    this.snapshot.bridgeHealth = 'unreachable'
+    this.snapshot.probeError = exchange.error ?? 'no initialize result'
+    return 'unreachable'
+  }
+
+  /** Ask the bridge for eda_status over a throwaway MCP stdio session. */
+  async edaStatus(command: string, args: string[], timeoutMs = 25000): Promise<EdaStatusResult> {
+    const exchange = await bridgeMcpExchange(command, args, { name: 'eda_status', arguments: {} }, timeoutMs)
+    if (exchange.error !== null) {
+      return { ok: false, status: null, raw: exchange.toolText, error: exchange.error }
+    }
+    if (exchange.toolIsError) {
+      return { ok: false, status: exchange.toolResult, raw: exchange.toolText, error: exchange.toolText ?? 'eda_status returned isError' }
+    }
+    return { ok: true, status: exchange.toolResult ?? exchange.toolText, raw: exchange.toolText, error: null }
   }
 
   /**
-   * Spawn the bridge straight from the plugin host process, watch it for a
-   * moment, and report what happened. This separates "the host cannot start the
-   * bridge executable" from "the MCP client never got to start it".
+   * Spawn the bridge straight from the plugin host process and report what
+   * happened. This separates "the host cannot start the bridge executable"
+   * from "the MCP client never got to start it".
    */
-  async selfTest(command: string, args: string[], timeoutMs = 2500): Promise<BridgeSelfTestResult> {
-    const result: BridgeSelfTestResult = {
-      command, args, spawned: false, exited: false, exitCode: null, exitSignal: null,
-      stderr: '', stdout: '', healthz: 'n/a', spawnError: null, pid: null,
+  async selfTest(command: string, args: string[], timeoutMs = 5000): Promise<BridgeSelfTestResult> {
+    const exchange = await bridgeMcpExchange(command, args, null, timeoutMs)
+    return {
+      command, args,
+      spawned: exchange.spawned,
+      exited: exchange.exited,
+      exitCode: exchange.exitCode,
+      exitSignal: exchange.exitSignal,
+      stderr: exchange.stderr,
+      stdout: exchange.stdout,
+      handshake: exchange.error === null && exchange.initialize !== null ? 'ok' : (exchange.error ?? 'no initialize result'),
+      spawnError: exchange.spawnError,
+      pid: exchange.pid,
     }
-    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
-    result.spawned = true
-    result.pid = child.pid ?? null
-    let settled = false
-    const finished = new Promise<void>((resolve) => {
-      child.once('error', (error) => {
-        result.spawnError = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
-        settled = true
-        resolve()
-      })
-      child.once('exit', (code, signal) => {
-        result.exited = true
-        result.exitCode = code
-        result.exitSignal = signal ?? null
-        settled = true
-        resolve()
-      })
-    })
-    child.stdout?.on('data', (chunk) => { result.stdout = (result.stdout + String(chunk)).slice(-2000) })
-    child.stderr?.on('data', (chunk) => { result.stderr = (result.stderr + String(chunk)).slice(-2000) })
-
-    const deadline = Date.now() + timeoutMs
-    let health = 'unreachable'
-    while (Date.now() < deadline && !settled) {
-      await new Promise(resolve => setTimeout(resolve, 300))
-      try {
-        const response = await fetch(`http://127.0.0.1:${BRIDGE_PORT}/healthz`, { signal: AbortSignal.timeout(1000) })
-        health = `${response.status} ${await response.text()}`
-        break
-      } catch { /* not up yet */ }
-    }
-    result.healthz = health
-    if (!settled) {
-      try { child.kill() } catch { /* already gone */ }
-      await Promise.race([finished, new Promise(resolve => setTimeout(resolve, 1000))])
-    }
-    return result
   }
 }

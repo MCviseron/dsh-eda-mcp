@@ -158,12 +158,12 @@ CHANGELOG 里要写明「是否需要重新导入扩展」。
       ```powershell
       cd "$env:DSH_HOME\profiles\<profile>"
       pnpm add dsh-eda-mcp          # 或用 DSH 插件管理器的安装
-      # 重启 DSH；扩展 zip 在 node_modules\dsh-eda-mcp\ 下，仍需手动导入嘉立创EDA
+      # 重启 DSH；需已安装嘉立创EDA专业版客户端 ≥4.1.70（无需导入扩展）
       ```
 
 - [ ] `CHANGELOG.md` 把该版本标为「已发布到 npm」
 - [ ] 发布失败要补发时**不要重打 tag**：在 Actions 里手动运行 `publish`，勾选 `publish` 输入（`workflow_dispatch` 从 main 取代码，自动带上失败之后的所有修复；tag 校验只在 tag 触发时生效）。
-- [ ] 流水线自身失败时先本地复跑同一条命令：`pnpm check`（= typecheck + 6 套单测 + contract-check + build + guard:bundle）
+- [ ] 流水线自身失败时先本地复跑同一条命令：`pnpm check`（= typecheck + 11 套单测 + contract-check + build + guard:bundle）
 - [ ] npmmirror 已同步（`dist-tags.latest` 一致）
 
 ## 7. 已知失败模式速查
@@ -193,23 +193,9 @@ git tag -a v<版本> -m "..." && git push origin v<版本> # 首次发布建议�
 
 首次手动发布完成、配置好 trusted publisher 之后，才把 tag 交给 CI。
 
-## Extension zip: verify the *published* bytes, not the local ones
+## Extension zip 流程已废弃（v4.1 官方 CLI 重构）
 
-The extension zip is built by `pnpm build` and served from the download server, and the package
-ships only its digest (`lib/extension-digest.json`). A digest is worth nothing unless it describes
-the file users actually download, so every release has to close that loop:
-
-1. `pnpm build` — the build now fails when the zip digest differs from
-   `scripts/extension-digest.expected.json`. If it does differ on purpose (a real extension change),
-   upload the new file first, then re-pin the expected digest.
-2. `sha256sum` the file on the server (`/var/www/eda-download/<zip>`) and compare it with the
-   freshly built zip. They must be identical.
-3. **After publishing**, pull the released tarball and read its manifest back:
-
-   ```bash
-   npm pack dsh-eda-mcp@<version> --silent && tar -xzOf dsh-eda-mcp-<version>.tgz package/lib/extension-digest.json
-   ```
-
-   Its `sha256` must equal the value from step 2. A local `eda_extension_package` run cannot catch a
-   mismatch here: it compares the local digest with the local zip, which agree even when the release
-   ships a different pair (that is exactly how releases 1.1.3–1.1.9 shipped an unusable digest).
+自 2026-12 重构起，插件不再附带/下载自研扩展 zip：桥进程直接代理官方 `lceda-pro --mcp stdio`。
+`scripts/zip.mjs`、`scripts/extension-digest.expected.json`、`lib/extension-digest.json`、下载/校验路由均已删除。
+发布后**无需**上传 zip、无需重钉指纹、无需回读 tarball 指纹。服务器旧 zip 保留供旧版用户，不再更新。
+历史根因见 `docs/pitfalls.md` P1/P20。用户侧迁移：安装 EDA 专业版客户端 ≥4.1.70，从扩展管理器移除旧 dsh-eda 扩展。

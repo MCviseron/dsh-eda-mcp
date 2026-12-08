@@ -3,6 +3,17 @@
 > 只记改动要点：这一版改了什么就写什么，不展开原因、证据与取舍。
 > 根因与误判见 `docs/pitfalls.md`，现状见 `docs/project-status.md`。1.0.0 之前为历史归档。
 
+## 未发布（unreleased）
+
+### 基础性重构：接入嘉立创 EDA 专业版 v4.1 官方 AI CLI
+
+- 桥进程改为官方 `lceda-pro --mcp stdio` 子进程的代理，透传官方 help / discover / call 三工具。
+- 保留 8 个增值工具（状态 / 网表ERC / 原理图几何审计 / PCB设计审计 / 交付清单 / 参数问卷 / 工作流向导 / 截图），取数改经官方 invoke。
+- 废弃自研 WebSocket 扩展、110 个图元包装工具、扩展 zip / 指纹钉死 / 下载服务器流。
+- 配置删除 `allowRawApi` / `allowAutoLayoutRouting`，新增 `edaSessionId`。
+- 设置卡片改为显示 CLI 路径 / 版本 / 编辑器连接状态。
+- 要求 EDA 专业版客户端 ≥4.1.70；旧 3.x + 自研扩展路线不再支持。
+
 ## 1.1.12 — 2026-12-06
 
 - DSH 巡检：`0.2.3-alpha.4` 接缝与契约验证通过，未改依赖。

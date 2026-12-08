@@ -9,9 +9,8 @@ export interface EdaMcpSettings {
   enabled?: boolean
   announceToAgent?: boolean
   toolCallTimeoutMs?: number
-  allowRawApi?: boolean
   edaExecutable?: string
-  allowAutoLayoutRouting?: boolean
+  edaSessionId?: string
 }
 
 export interface EdaMcpSettingsCardState {
@@ -20,14 +19,54 @@ export interface EdaMcpSettingsCardState {
   writable: boolean
 }
 
+/** CLI/editor facts shown on the card, extracted from the diagnostics route. */
+export interface EdaCardStatus {
+  cliPath: string | null
+  cliVersion: string | null
+  connected: boolean | null
+  hint: string | null
+  raw: unknown
+  error: string | null
+}
+
 export interface EdaMcpSettingsCardFace {
   hooks: {
     edaMcpSettingsCard: SnapshotStore<EdaMcpSettingsCardState>
   }
   save(draft: EdaMcpSettings): Promise<void>
   resetAll(): Promise<void>
-  testConnection(): Promise<void>
+  loadStatus(): Promise<EdaCardStatus>
+  testConnection(): Promise<EdaCardStatus>
   reconnect(): Promise<void>
+}
+
+const asString = (value: unknown): string | null =>
+  typeof value === 'string' && value !== '' ? value : null
+
+/**
+ * Tolerant extraction: the bridge owns the eda_status shape (cli:{path,version},
+ * connected, hint per the frozen contract); older/alternate field names and the
+ * host-side resolver answer are accepted as fallbacks so the card never blanks.
+ */
+function extractStatus(body: {
+  ok?: boolean
+  cli?: { executable?: string } | null
+  eda?: { ok?: boolean; status?: unknown; raw?: string | null; error?: string | null } | null
+}): EdaCardStatus {
+  const eda = body.eda ?? undefined
+  const status = (eda?.status !== null && typeof eda?.status === 'object' ? eda?.status : undefined) as
+    { cli?: { path?: unknown; version?: unknown }; cliPath?: unknown; cliVersion?: unknown; version?: unknown; connected?: unknown; hint?: unknown } | undefined
+  const cliPath = asString(status?.cli?.path) ?? asString(status?.cliPath) ?? asString(body.cli?.executable)
+  const cliVersion = asString(status?.cli?.version) ?? asString(status?.cliVersion) ?? asString(status?.version)
+  const connected = typeof status?.connected === 'boolean' ? status.connected : null
+  return {
+    cliPath,
+    cliVersion,
+    connected,
+    hint: asString(status?.hint),
+    raw: status ?? eda?.raw ?? null,
+    error: eda?.error ?? (body.ok === true ? null : 'diagnostics route unavailable'),
+  }
 }
 
 export class EdaMcpSettingsCardController {
@@ -53,7 +92,8 @@ export class EdaMcpSettingsCardController {
       hooks: { edaMcpSettingsCard: this.store },
       save: async (draft) => { await this.save(draft) },
       resetAll: async () => { await this.resetAll() },
-      testConnection: async () => { await this.testConnection() },
+      loadStatus: async () => await this.loadStatus(),
+      testConnection: async () => await this.testConnection(),
       reconnect: async () => { await this.reconnect() },
     }
   }
@@ -81,17 +121,28 @@ export class EdaMcpSettingsCardController {
     }
   }
 
-  private async testConnection(): Promise<void> {
-    const response = await fetch('/api/dsh-eda-mcp/test', { method: 'POST' })
-    let body: { ok?: boolean; error?: string; message?: string; health?: { status?: string; clients?: number } } | undefined
+  private async loadStatus(): Promise<EdaCardStatus> {
     try {
-      body = await response.json() as { ok?: boolean; error?: string; message?: string; health?: { status?: string; clients?: number } }
+      const response = await fetch('/api/dsh-eda-mcp/diagnostics', { method: 'POST' })
+      const body = await response.json() as Parameters<typeof extractStatus>[0]
+      return extractStatus(body)
+    } catch (error) {
+      return { cliPath: null, cliVersion: null, connected: null, hint: null, raw: null, error: error instanceof Error ? error.message : String(error) }
+    }
+  }
+
+  private async testConnection(): Promise<EdaCardStatus> {
+    const response = await fetch('/api/dsh-eda-mcp/test', { method: 'POST' })
+    let body: Parameters<typeof extractStatus>[0] & { error?: string; message?: string }
+    try {
+      body = await response.json() as Parameters<typeof extractStatus>[0] & { error?: string; message?: string }
     } catch {
-      body = undefined
+      throw new Error('HTTP ' + response.status)
     }
-    if (!response.ok || body?.ok !== true) {
-      throw new Error(body?.error ?? body?.message ?? `HTTP ${response.status}`)
+    if (!response.ok && body.eda === undefined) {
+      throw new Error(body.error ?? body.message ?? 'HTTP ' + response.status)
     }
+    return extractStatus(body)
   }
 
   private async reconnect(): Promise<void> {
@@ -327,36 +378,17 @@ export function EdaMcpSettingsCard(props: EdaMcpSettingsCardProps) {
   const [testing, setTesting] = useState(false)
   const [reconnecting, setReconnecting] = useState(false)
   const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string } | undefined>()
-  const [verifyingExtension, setVerifyingExtension] = useState(false)
-  const [extensionVerdict, setExtensionVerdict] = useState<{ kind: 'ok' | 'error'; text: string } | undefined>()
-  const [extensionInfo, setExtensionInfo] = useState<{ version: string; bytes: number; sha256: string } | undefined>()
+  const [status, setStatus] = useState<EdaCardStatus | undefined>()
+  const [statusLoading, setStatusLoading] = useState(false)
 
-
-  const verifyExtension = async (): Promise<void> => {
-    if (verifyingExtension) return
-    setVerifyingExtension(true)
+  const refreshStatus = async (): Promise<EdaCardStatus> => {
+    setStatusLoading(true)
     try {
-      const response = await fetch('/api/dsh-eda-mcp/extension/verify')
-      const body = await response.json() as {
-        verified?: 'match' | 'mismatch' | 'unverified'
-        file?: string
-        local?: { sha256?: string }
-        error?: string
-      }
-      if (body.verified === 'match') {
-        const short = String(body.local?.sha256 ?? '').slice(0, 16) + '…'
-        setExtensionVerdict({ kind: 'ok', text: t('settings.verifyMatch').replace('{hash}', short) })
-      } else if (body.verified === 'mismatch') {
-        setExtensionVerdict({ kind: 'error', text: t('settings.verifyMismatch').replace('{hash}', String(body.file ?? '')) })
-      } else {
-        const reason = String(body.error ?? 'unknown')
-        setExtensionVerdict({ kind: 'error', text: t('settings.verifyUnverified').replace('{reason}', reason) })
-      }
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error)
-      setExtensionVerdict({ kind: 'error', text: t('settings.verifyUnverified').replace('{reason}', reason) })
+      const next = await props.loadStatus()
+      setStatus(next)
+      return next
     } finally {
-      setVerifyingExtension(false)
+      setStatusLoading(false)
     }
   }
 
@@ -366,6 +398,11 @@ export function EdaMcpSettingsCard(props: EdaMcpSettingsCardProps) {
       setSeeded(true)
     }
   }, [seeded, state.status, state.config])
+
+  useEffect(() => {
+    void refreshStatus()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   if (state.status === 'loading') return null
 
@@ -381,6 +418,7 @@ export function EdaMcpSettingsCard(props: EdaMcpSettingsCardProps) {
     try {
       await props.save(draft)
       setNotice({ kind: 'ok', text: t('settings.saved') })
+      void refreshStatus()
     } catch (error) {
       setNotice({ kind: 'error', text: t('settings.saveFailed') + ': ' + (error instanceof Error ? error.message : String(error)) })
     } finally {
@@ -395,6 +433,7 @@ export function EdaMcpSettingsCard(props: EdaMcpSettingsCardProps) {
       await props.resetAll()
       setDraft(state.config ?? {})
       setNotice({ kind: 'ok', text: t('settings.saved') })
+      void refreshStatus()
     } catch (error) {
       setNotice({ kind: 'error', text: t('settings.saveFailed') + ': ' + (error instanceof Error ? error.message : String(error)) })
     } finally {
@@ -407,8 +446,15 @@ export function EdaMcpSettingsCard(props: EdaMcpSettingsCardProps) {
     setNotice(undefined)
     try {
       await props.save(draft)
-      await props.testConnection()
-      setNotice({ kind: 'ok', text: t('settings.testOk') })
+      const next = await props.testConnection()
+      setStatus(next)
+      if (next.error !== null) {
+        setNotice({ kind: 'error', text: t('settings.testFailed') + ': ' + next.error })
+      } else if (next.connected === false) {
+        setNotice({ kind: 'error', text: t('settings.testFailed') + ': ' + t('settings.editorDisconnectedHint') })
+      } else {
+        setNotice({ kind: 'ok', text: t('settings.testOk') })
+      }
     } catch (error) {
       setNotice({ kind: 'error', text: t('settings.testFailed') + ': ' + (error instanceof Error ? error.message : String(error)) })
     } finally {
@@ -423,6 +469,7 @@ export function EdaMcpSettingsCard(props: EdaMcpSettingsCardProps) {
       await props.save(draft)
       await props.reconnect()
       setNotice({ kind: 'ok', text: t('settings.reconnectOk') })
+      void refreshStatus()
     } catch (error) {
       setNotice({ kind: 'error', text: t('settings.reconnectFailed') + ': ' + (error instanceof Error ? error.message : String(error)) })
     } finally {
@@ -436,6 +483,28 @@ export function EdaMcpSettingsCard(props: EdaMcpSettingsCardProps) {
     lineHeight: 1.5,
     color: notice?.kind === 'ok' ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-label-error)',
   }
+
+  const statusRowStyle: CSSProperties = {
+    display: 'flex',
+    gap: 8,
+    fontSize: 12,
+    lineHeight: 1.6,
+  }
+  const statusKeyStyle: CSSProperties = {
+    color: 'var(--dsw-alias-label-tertiary)',
+    flex: '0 0 auto',
+    minWidth: 110,
+  }
+  const statusValueStyle: CSSProperties = {
+    color: 'var(--dsw-alias-label-primary)',
+    wordBreak: 'break-all',
+  }
+  const editorText = status === undefined || status.connected === null
+    ? t('settings.unknown')
+    : status.connected ? t('settings.connected') : t('settings.disconnected')
+  const editorColor = status?.connected === true
+    ? 'var(--dsw-alias-state-success-primary)'
+    : status?.connected === false ? 'var(--dsw-alias-label-error)' : undefined
 
   return (
     <div style={cardStyle}>
@@ -476,57 +545,61 @@ export function EdaMcpSettingsCard(props: EdaMcpSettingsCardProps) {
           disabled={disabled}
           onChange={(value) => { clearNotice(); update('edaExecutable', value) }}
         />
-        <BooleanField
-          label={t('settings.allowRawApi')}
-          hint={t('settings.allowRawApiHint')}
-          value={draft.allowRawApi ?? true}
+        <TextField
+          label={t('settings.edaSessionId')}
+          hint={t('settings.edaSessionIdHint')}
+          value={draft.edaSessionId}
           disabled={disabled}
-          onChange={(value) => { clearNotice(); update('allowRawApi', value) }}
-        />
-        <BooleanField
-          label={t('settings.allowAutoLayoutRouting')}
-          hint={t('settings.allowAutoLayoutRoutingHint')}
-          value={draft.allowAutoLayoutRouting ?? false}
-          disabled={disabled}
-          onChange={(value) => { clearNotice(); update('allowAutoLayoutRouting', value) }}
+          onChange={(value) => { clearNotice(); update('edaSessionId', value) }}
         />
 
-        <p style={{ ...hintStyle, margin: '8px 0 0' }}>{t('settings.portLabel')}</p>
-
-        <Field
-          label={extensionInfo === undefined
-            ? t('settings.downloadExtension')
-            : t('settings.downloadExtensionVersioned').replace('{version}', extensionInfo.version)}
-          hint={t('settings.installHint')}
-        >
-          <a
-            href="/api/dsh-eda-mcp/extension.zip"
-            // No download name: the server sends the versioned file name, so the
-            // saved copy always states which build it is.
-            style={{ ...secondaryButtonStyle, textDecoration: 'none', display: 'inline-flex', width: 'fit-content' }}
-          >
-            {extensionInfo === undefined
-              ? t('settings.downloadExtension')
-              : t('settings.downloadExtensionVersioned').replace('{version}', extensionInfo.version)}
-          </a>
+        <div style={fieldStyle}>
+          <span style={labelStyle}>{t('settings.statusTitle')}</span>
+          {statusLoading && status === undefined
+            ? <span style={hintStyle}>{t('settings.statusLoading')}</span>
+            : (
+              <>
+                <div style={statusRowStyle}>
+                  <span style={statusKeyStyle}>{t('settings.cliPathLabel')}</span>
+                  <span style={statusValueStyle}>{status?.cliPath ?? t('settings.notFound')}</span>
+                </div>
+                <div style={statusRowStyle}>
+                  <span style={statusKeyStyle}>{t('settings.cliVersionLabel')}</span>
+                  <span style={statusValueStyle}>{status?.cliVersion ?? t('settings.unknown')}</span>
+                </div>
+                <div style={statusRowStyle}>
+                  <span style={statusKeyStyle}>{t('settings.editorLabel')}</span>
+                  <span style={{ ...statusValueStyle, ...(editorColor === undefined ? {} : { color: editorColor }) }}>{editorText}</span>
+                </div>
+                {status?.error != null
+                  ? <p role="status" style={{ ...hintStyle, margin: '4px 0 0', color: 'var(--dsw-alias-label-error)' }}>
+                      {t('settings.statusUnavailable').replace('{reason}', status.error)}
+                    </p>
+                  : null}
+                {status?.connected === false
+                  ? <p style={{ ...hintStyle, margin: '4px 0 0' }}>{status.hint ?? t('settings.editorDisconnectedHint')}</p>
+                  : null}
+                {status?.raw != null
+                  ? (
+                    <details style={{ ...hintStyle, margin: '4px 0 0' }}>
+                      <summary style={{ cursor: 'pointer' }}>{t('settings.statusRaw')}</summary>
+                      <pre style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: 240, overflow: 'auto' }}>
+                        {JSON.stringify(status.raw, null, 2)}
+                      </pre>
+                    </details>
+                  )
+                  : null}
+              </>
+            )}
           <button
             type="button"
-            onClick={() => { void verifyExtension() }}
-            disabled={verifyingExtension}
-            style={verifyingExtension ? { ...secondaryButtonStyle, ...disabledButtonStyle, marginLeft: 8 } : { ...secondaryButtonStyle, marginLeft: 8 }}
+            onClick={() => { void refreshStatus() }}
+            disabled={statusLoading}
+            style={statusLoading ? { ...secondaryButtonStyle, ...disabledButtonStyle, width: 'fit-content' } : { ...secondaryButtonStyle, width: 'fit-content' }}
           >
-            {verifyingExtension ? t('settings.verifyBusy') : t('settings.verifyExtension')}
+            {statusLoading ? t('settings.statusLoading') : t('settings.refreshStatus')}
           </button>
-          {extensionInfo !== undefined
-            ? <p style={{ ...hintStyle, margin: '6px 0 0' }}>{t('settings.extensionInfo')
-                .replace('{version}', extensionInfo.version)
-                .replace('{bytes}', String(extensionInfo.bytes))
-                .replace('{hash}', extensionInfo.sha256.slice(0, 16) + '…')}</p>
-            : null}
-          {extensionVerdict !== undefined
-            ? <p role="status" style={{ ...hintStyle, margin: '6px 0 0', color: extensionVerdict.kind === 'ok' ? undefined : '#c0392b' }}>{extensionVerdict.text}</p>
-            : null}
-        </Field>
+        </div>
       </div>
 
       <footer style={footerStyle}>

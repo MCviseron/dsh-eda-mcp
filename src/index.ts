@@ -5,13 +5,12 @@ import type {} from '@deepseek-ai/dsh-settings'
 import * as mcpClient from '@deepseek-ai/dsh-mcp-client'
 import z from '@deepseek-ai/schemastery'
 import { fileURLToPath } from 'node:url'
-import { existsSync, readFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { EDA_MCP_GUIDANCE, SECTION_ORDER } from './guidance.ts'
 import { createEdaSkillProvider, EDA_SKILL_NAME } from './skills.ts'
 import { makeEdaMcpRoutes, makeEdaMcpSettingsRoutes, type SettingsBridge } from './routes.ts'
 import { resolveBridgeRuntime } from './node-runtime.ts'
-import { BridgeDiagnostics } from './bridge-diagnostics.ts'
+import { BridgeDiagnostics, resolveCliExecutable } from './bridge-diagnostics.ts'
 import { unwrapConfig, booleanField, numberField } from './config-values.ts'
 
 /** Settings namespace owned by this plugin (a lowercase hyphenated id since DSH 0.1.5). */
@@ -21,11 +20,10 @@ export interface EdaMcpConfig {
   enabled?: boolean
   announceToAgent?: boolean
   toolCallTimeoutMs?: number
-  allowRawApi?: boolean
-  /** Path to lceda-pro.exe; empty lets eda_launch discover it. */
+  /** Path to lceda-pro.exe; empty lets the bridge resolver discover it. */
   edaExecutable?: string
-  /** Allow eda_auto_layout / eda_auto_route (off by default: place and route by hand). */
-  allowAutoLayoutRouting?: boolean
+  /** Pin one editor session id; empty lets the bridge pick the first alive session. */
+  edaSessionId?: string
 }
 
 /**
@@ -38,14 +36,13 @@ export const Config = z.object({
   enabled: z.boolean().default(true).volatile(),
   announceToAgent: z.boolean().default(true).volatile(),
   toolCallTimeoutMs: z.number().min(1000).max(300000).default(60000).volatile(),
-  allowRawApi: z.boolean().default(true).volatile(),
-  /** Optional path to lceda-pro.exe; empty means "let eda_launch discover it". */
+  /** Optional path to lceda-pro.exe; empty means "let the bridge resolver discover it". */
   edaExecutable: z.string().default('').volatile(),
   /**
-   * Automatic schematic layout/routing stays off unless enabled here: the default
-   * working style is grid-aligned manual placement plus a visual check.
+   * Optional editor session pin (env DSH_EDA_SESSION_ID). Empty follows the
+   * frozen resolution order: first alive session with a path, then first alive.
    */
-  allowAutoLayoutRouting: z.boolean().default(false).volatile(),
+  edaSessionId: z.string().default('').volatile(),
 })
 
 /** Hooks a settings registration hands to the DSH settings seam. */
@@ -151,21 +148,6 @@ export const inject = ['webServer', 'systemPrompt']
 
 const BRIDGE_URL = new URL('../lib/bridge.mjs', import.meta.url)
 
-/**
- * The extension zip is shipped as `dsh-eda-bridge-extension-<version>.zip` (the
- * version is the wire contract in jlc-extension/extension.json). Resolve it from
- * that manifest instead of hard-coding a file name; older layouts without a
- * versioned file keep working through the plain-name fallback.
- */
-function resolveExtensionVersion(): string {
-  try {
-    const manifest = JSON.parse(readFileSync(fileURLToPath(new URL('../jlc-extension/extension.json', import.meta.url)), 'utf8')) as { version?: string }
-    return typeof manifest.version === 'string' ? manifest.version : ''
-  } catch {
-    return ''
-  }
-}
-
 /** Bridge script path, resolved once. */
 const BRIDGE_PATH = fileURLToPath(BRIDGE_URL)
 
@@ -183,8 +165,6 @@ function bridgeLaunchFor(active: EdaMcpConfig) {
   // The typed accessors resolve a live reference if one is still present and fall
   // back to the schema default otherwise, so a stale wrapper can never produce a
   // client config that fails validation.
-  const allowRawApi = booleanField(active.allowRawApi, true)
-  const allowAutoLayoutRouting = booleanField(active.allowAutoLayoutRouting, false)
   const toolCallTimeoutMs = numberField(active.toolCallTimeoutMs, 60000)
   return {
     transport: 'stdio' as const,
@@ -193,11 +173,10 @@ function bridgeLaunchFor(active: EdaMcpConfig) {
     args: [BRIDGE_PATH],
     env: {
       ...runtime.extraEnv,
-      DSH_EDA_MCP_ALLOW_RAW_API: allowRawApi ? '1' : '0',
-      DSH_EDA_ALLOW_AUTO_LAYOUT: allowAutoLayoutRouting ? '1' : '0',
       DSH_EDA_MCP_TOOL_TIMEOUT_MS: String(toolCallTimeoutMs),
-      // eda_launch falls back to the registry / install dirs / PATH when empty.
+      // The bridge resolver falls back to the registry / install dirs / PATH when empty.
       DSH_EDA_EXECUTABLE: typeof active.edaExecutable === 'string' ? active.edaExecutable : '',
+      DSH_EDA_SESSION_ID: typeof active.edaSessionId === 'string' ? active.edaSessionId : '',
     },
     cwd: dirname(BRIDGE_PATH),
     toolCallTimeoutMs,
@@ -238,8 +217,9 @@ let current: () => EdaMcpConfig = () => unwrapConfig(config ?? {})
   /** Poll the bridge for a while so the diagnostics record reflects reality. */
   const refreshBridgeHealth = (): void => {
     void (async () => {
+      const runtime = resolveBridgeRuntime()
       for (let attempt = 0; attempt < 12; attempt += 1) {
-        if (await diagnostics.probe() === 'ok') return
+        if (await diagnostics.probe(runtime.command, [BRIDGE_PATH]) === 'ok') return
         await new Promise(resolve => setTimeout(resolve, 1000))
       }
     })()
@@ -285,10 +265,17 @@ let current: () => EdaMcpConfig = () => unwrapConfig(config ?? {})
   ctx.effect(() => {
     const disposers = makeEdaMcpRoutes({
       getConfig: () => current(),
-      extensionDigestPath: fileURLToPath(new URL('../lib/extension-digest.json', import.meta.url)),
-      extensionVersion: resolveExtensionVersion(),
-      extensionDownloadBase: process.env.DSH_EDA_EXTENSION_BASE ?? 'http://159.75.130.207/eda/',
       reconnect: remountClient,
+      // Host-side CLI resolution is the fallback answer when the bridge itself
+      // cannot be reached; the live path/version come from eda_status.
+      cli: () => {
+        const active = current()
+        return resolveCliExecutable(typeof active.edaExecutable === 'string' ? active.edaExecutable : '')
+      },
+      edaStatus: async () => {
+        const runtime = resolveBridgeRuntime()
+        return await diagnostics.edaStatus(runtime.command, [BRIDGE_PATH])
+      },
       bridgeLaunch: describeBridgeLaunch,
       // Surface the skill registration so "did it register?" is answerable from
       // /api/dsh-eda-mcp/diagnostics instead of guessing from the skill list.

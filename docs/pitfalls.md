@@ -97,3 +97,28 @@
 ### P16 mcp-client 的单次关闭预算
 
 - 事实：`@deepseek-ai/dsh-mcp-client` 的 `GENERATION_CLOSE_TIMEOUT_MS = 5e3`，每次 generation 关闭最多等 5 s。桥必须自己**毫秒级**退场，否则叠加多个 MCP 子进程就会吃光 Host 的 5 s 总预算（见 P8）。
+
+## v4.1 官方 CLI 重构（2026-12）
+
+### P17 PowerShell 捕获不到 lceda-pro 的 stdout
+
+- **症状**：`$x = & lceda-pro --help` 与 `> out.txt` 都得到空内容。
+- **根因**：官方 CLI 的 stdout 实现与 PowerShell 管道不兼容（官方文档 cli.html「PowerShell 与标准输出」明示）。
+- **处理**：桥用 node `spawn` + stdio pipe（不受影响）；人工作业用 bash（win_bash）。出处：https://prodocs.lceda.cn/cn/api/guide/cli.html
+
+### P18 invoke 的 ok:true 不等于业务成功
+
+- **根因**：官方信封语义——外层 ok 只表示命令/代码执行完毕；invoke 的业务结果在 value/data 里。
+- **处理**：双层检查；snippet 内业务失败必须主动 throw，让失败体现在返回结构。出处：cli-for-ai.md §4.4/§6。
+
+### P19 官方 MCP 只暴露 3 个通用工具，不是图元工具集
+
+- **事实**：`lceda-pro --mcp stdio` 实测只有 help/discover/call（协议 2025-06-18）；全部编辑器能力经 call(invoke/doc.api/…) 运行时发现。
+- **决策根因**：自研 110 个图元包装必然滞后于官方 API 面（v4.1 新增 Source API/极速布线/作业模型/下单 URL，旧包装全无）；官方设计就是「现查 doc api，不凭记忆猜」。
+- **处理**：桥改为官方 MCP 子进程代理 + 8 个增值审计/向导工具；图元操作一律走官方 call。出处：本机 MCP 握手实测 + cli-for-ai.md §2 规则10。
+
+### P20 自研扩展 zip/下载流整体废弃
+
+- **根因**：v4.1 官方 CLI 取代了「自研扩展是唯一编程入口」的前提；P1 的整类问题（时区指纹/上传/校验）随之消失。
+- **处理**：删 jlc-extension/、scripts/zip.mjs、extension-digest.expected.json、下载/校验路由；旧扩展建议用户从扩展管理器移除。服务器旧 zip 保留供旧版用户，不再更新。
+- **迁移**：要求客户端 ≥4.1.70（waitForAllDocsConsistent 需 ≥4.1.118）；浏览器/在线版不支持 CLI 会话。出处：cli.html「准备工作」+ release-note/v4.1.x。
