@@ -133,3 +133,12 @@
 - **`pcb_PrimitiveComponent.getAll(undefined, true)` 的第二参是 primitiveLock**（按锁定过滤），不是「包含未放置」——传 true 会返回空列表，误判为导入失败。无参 `getAll()` 才是全量。
 
 其余实测事实：net 名含 `+`（USB_D+）在原理图与 PCB 网表均有效；`pcb_PrimitiveComponent.modify(id, {x, y})` 有效；引脚对象带 `pinId`（`<compId>-eN`）供 setNoConnect；`sch_PrimitiveWire.get(id)` 可读 `{line, net}` 用于诊断走线归属。
+
+## 官方自动布线实测（2026-12 MusicPlayer 验收）
+
+### P22 极速自动布线的四个实测事实
+
+- **`startAutoRouting` 的主题订阅错误是瞬时的**：「指定的主题消息在对应的画布内没有相关订阅」——重试即成功（jobId 正常返回、作业 running）。遇到先重试，不要改代码。
+- **极速引擎默认线宽低于仓库规则**：信号 5mil（< 6mil 设计下限，实测 49 条需批量 `pcb_PrimitiveLine.modify(id,{lineWidth:6})` 加宽）、电源 10mil（< 16mil 建议值，属警告级）。布线后必须跑 `eda_design_audit` 并按角色线宽复核。
+- **Slot Region × Track 间距残留**：连接器封装内的机械槽区（如 microSD 卡座）会被极速引擎的走线擦边（实测 3 条 SPI/GND）。DRC 内部 ID（如 `e12e38`）无法用 `pcb_Primitive.getPrimitivesBBox` 解析；移器件会断已布走线，盲改走线风险更大——属 GUI 精修项，如实记录。
+- **作业模型**：`startAutoRouting({optimization:2})` 立即返回 `{jobId}`；`getAutoJobStatus` 轮询（1.5s 间隔 + `sys_Timer`）；只有 `state:completed` 提交几何。实测 28 网络 824 走线约 3-15s 完成。
