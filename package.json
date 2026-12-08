@@ -1,6 +1,6 @@
 {
   "name": "dsh-eda-mcp",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "DeepSeek Harness (DSH) plugin — connects DSH to JLCEDA Pro (EasyEDA Pro) v4.1+ through the official AI CLI (lceda-pro --mcp stdio), with audit and wizard value-add tools.",
   "license": "Apache-2.0",
   "author": {

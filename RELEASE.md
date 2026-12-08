@@ -14,6 +14,7 @@
 ## 版本列表
 | 版本 | 状态 | 文件 |
 | --- | --- | --- |
+| v2.0.2 (2026-12-08) — CI 修复（check 工作流） | 已发布 | [docs/releases/v2.0.2.md](docs/releases/v2.0.2.md) |
 | v2.0.1 (2026-12-08) — 发布流程规则文档 | 已发布 | [docs/releases/v2.0.1.md](docs/releases/v2.0.1.md) |
 | v2.0.0 (2026-12-08) — v4.1 官方 AI CLI 基础性重构 | 已发布 | [docs/releases/v2.0.0.md](docs/releases/v2.0.0.md) |
 | v1.1.12 (2026-12-06) | 已发布 | [docs/releases/v1.1.12.md](docs/releases/v1.1.12.md) |

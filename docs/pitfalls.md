@@ -123,6 +123,7 @@
 - **根因**：v4.1 官方 CLI 取代了「自研扩展是唯一编程入口」的前提；P1 的整类问题（时区指纹/上传/校验）随之消失。
 - **处理**：删 jlc-extension/、scripts/zip.mjs、extension-digest.expected.json、下载/校验路由；旧扩展建议用户从扩展管理器移除。服务器旧 zip 保留供旧版用户，不再更新。
 - **迁移**：要求客户端 ≥4.1.70（waitForAllDocsConsistent 需 ≥4.1.118）；浏览器/在线版不支持 CLI 会话。出处：cli.html「准备工作」+ release-note/v4.1.x。
+- **遗漏（2026-12-08 发现，v2.0.2 修复）**：废弃清单漏了 `.github/workflows/check.yml` 的「Upload the EDA bridge extension」步骤——`if-no-files-found: error` 让 check 工作流自 v2.0.0 起在 main/tag 推送上全红。**教训：废弃一个产物类型时，清单必须包含 CI 工作流与构建脚本的所有引用点。**
 
 ## 官方 CLI Source API 使用坑（2026-12 真机验收发现）
 
