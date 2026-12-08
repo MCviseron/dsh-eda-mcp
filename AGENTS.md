@@ -5,7 +5,7 @@
 ## 1. 动手前的必读顺序（硬性）
 
 1. **`docs/project-status.md`（必须完整读完）** — 现状、模块地图、命令、服务器、限制。约 100 行，一次 `read` 可读全。
-2. **`docs/pitfalls.md`（必须完整读完）** — 根因档案 P1…P24。改到相关模块时，先对照该条，避免重犯。约 160 行。
+2. **`docs/pitfalls.md`（必须完整读完）** — 根因档案 P1 起持续追加（当前至 P26）。改到相关模块时，先对照该条，避免重犯。
 3. 任务相关的专项文档：发版 → `docs/release.md`；DSH 版本巡检 → `docs/dsh-version-sweep.md`；工具行为 → `docs/tools.md`；PCB 规则 → `docs/design-rules.md`；原理图作业 → `docs/schematic-workflow.md`。
 
 **规则：未完整读完 1 与 2 之前，不要修改代码、不要打 tag、不要发布。**
@@ -57,6 +57,7 @@
 - **npm 发布 = tag 触发的 trusted publishing**：推 `v*` tag 自动触发 `.github/workflows/publish.yml`（GitHub Actions OIDC 换发布凭证；仓库无 NPM_TOKEN 且不得配置）；tag 版本必须与 `package.json` 一致（workflow 校验）；CLI `npm publish` 不是流程；tag 推送后用 npm view 核实可见，再补 GitHub Release。
 - npm 发布后**必须补 GitHub Release**（由 Lead 用 gh 发，勿忘）：`gh release create v<版本> --title "<版本> — <主题>" --notes-file docs/releases/v<版本>.md`；gh 装于 `D:\GitHubCLI\bin`（用户 PATH 已含，认证 MCviseron）；正文即逐版本文件（自带 compare 链接），清单见 `docs/release.md` §6。
 - 发布失败（publish.yml workflow 红）不重试、不重复 bump：回退 tag，写 `docs/release-pending.md`。
+- **标准工作流程（九步，2026-12-08 用户固化）**：①收到修改指令开始修改 → ②代码级别检测 → ③若要求了实机测试则进行 → ④根据发布纪律执行发布分级（仅分级）→ ⑤梳理所有文档 → ⑥按分级推送+tag 或本地暂存（npm 发布=推 `v*` tag 触发 `publish.yml` trusted publishing，CLI publish 不是流程）→ ⑦gh 补 Release → ⑧等待并核实 npm 发布成功（tarball 200）→ ⑨输出。全文见 `docs/release.md`「标准工作流程」节；上下文压缩后以该节为准，不凭记忆。
 
 ## 6. 代码约定
 

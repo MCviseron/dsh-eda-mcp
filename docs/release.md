@@ -3,6 +3,26 @@
 > 面向把 `dsh-eda-mcp` 发到公共 npm registry 的人。用户侧的安装说明在
 > [README.zh.md](../README.zh.md)，与发布无关的 CI 说明在 `.github/workflows/`。
 
+## 标准工作流程（九步，2026-12-08 用户固化）
+
+> 收到任何修改指令都按此顺序走；上下文压缩后以本节为准，不凭记忆。
+
+1.收到修改指令，开始修改。
+2.修改完成后，代码级别检测。
+3.若要求了实机测试则进行实机测试。
+4.根据发布纪律。执行发布分级。（仅分级）
+5.梳理所有文档
+6.根据分级的发布级别。进行发布（推送+tag）或本地暂存。（明确npm发布是随tag的trustpublish）
+   - npm 发布 = 推 `v*` tag 触发 `.github/workflows/publish.yml` 的 trusted publishing（GitHub Actions OIDC 换发布凭证；仓库无 NPM_TOKEN 且不得配置；CLI `npm publish` 不是流程）。tag 版本必须与 `package.json` 一致（workflow 内校验，不符=红构建）。
+7.使用gh进行发布的版本的release补全。
+   - `gh release create v<版本> --title "<版本> — <主题>" --notes-file docs/releases/v<版本>.md`（gh 装于 `D:\GitHubCLI\bin`，认证 MCviseron；正文即逐版本文件，自带 compare 链接）。
+8.等待检测npm发布成功。
+   - 显式官方源核实：`npm_config_registry=https://registry.npmjs.org/`；以 **tarball 200** 为可见性判据（元数据先到、tarball 滞后数分钟，P7）；回读 tarball 核对 lib 三件套 / 版本号 / 无 zip 残留（AGENTS.md §4 验证纪律）。
+9.输出。
+   - 附实测证据行：版本号、commit/tag、publish.yml 运行结果、npm tarball 200、gh release 链接、工作流程落盘的文件与行号。
+
+**失败处置**：publish.yml 红不重试、不重复 bump——回退 tag，写 `docs/release-pending.md`。
+**分级与暂持**：见本文 §5 与 AGENTS.md §5（修复档直接推送+tag；新功能/重构档本地 commit 暂持待指示；混合按最高档）。
 ## 0. 事实与前提（先读，能省掉一半失败）
 
 | 项 | 值 / 说明 |
