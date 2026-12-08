@@ -10,7 +10,7 @@
 | 包名 | `dsh-eda-mcp` —— 在 `registry.npmjs.org` 与 `registry.npmmirror.com` 上**均未被占用**（2026-10 实测 404） |
 | 发布源 | **只能**用 `https://registry.npmjs.org`。`package.json` 的 `publishConfig.registry` 已写死，正常不需要再传 `--registry` |
 | 本机默认 registry | 通常是 `registry.npmmirror.com`（**只读镜像，不能发布**）。`publishConfig.registry` 会覆盖它；如仍报 `E403`，显式加 `--registry=https://registry.npmjs.org` |
-| 2FA | npm 现在**强制**发布时提供动态码。不带 `--otp` 不会直接失败，而是生成一个 `0.0.0-stage` 占位版并把真实版本**暂存**起来等你批准 |
+| npm 发布方式 | **tag 触发的 trusted publishing**：推 `v*` tag → `.github/workflows/publish.yml`（GitHub Actions OIDC 换发布凭证；仓库无 NPM_TOKEN 且不得配置——配置后 npm 改走 bearer 令牌、OIDC 交换失败）。tag 版本必须与 `package.json` 一致（workflow 内校验，不符=红构建）；CLI `npm publish` 不是流程的一部分（旧 2FA `--otp` / `0.0.0-stage` 暂存路径随 CLI 发布一并废弃） |
 | 首次发布 | 必须**手动**完成：trusted publisher 只能对已存在的包配置 |
 | 包体积 | 约 247 kB（56 个文件，v2.0.0 实测），`dependencies` 只指向公开的 `@deepseek-ai/*`，安装方不需要构建工具链 |
 

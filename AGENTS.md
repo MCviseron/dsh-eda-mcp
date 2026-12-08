@@ -54,8 +54,9 @@
 - 定时巡检任务按 `自动发版授权` 自行发版；两者冲突时以任务 prompt 的书面限制为准。
 - 改依赖区间必须同步 `pnpm-lock.yaml`（`pnpm install --lockfile-only`），否则 CI 在 Install 步骤失败（P4）。
 - 发版前跑 `pnpm check`（typecheck + 11 套测试 + contract-check + build + guard:bundle）。
+- **npm 发布 = tag 触发的 trusted publishing**：推 `v*` tag 自动触发 `.github/workflows/publish.yml`（GitHub Actions OIDC 换发布凭证；仓库无 NPM_TOKEN 且不得配置）；tag 版本必须与 `package.json` 一致（workflow 校验）；CLI `npm publish` 不是流程；tag 推送后用 npm view 核实可见，再补 GitHub Release。
 - npm 发布后**必须补 GitHub Release**（由 Lead 用 gh 发，勿忘）：`gh release create v<版本> --title "<版本> — <主题>" --notes-file docs/releases/v<版本>.md`；gh 装于 `D:\GitHubCLI\bin`（用户 PATH 已含，认证 MCviseron）；正文即逐版本文件（自带 compare 链接），清单见 `docs/release.md` §6。
-- 发布失败（403/2FA/staged）不重试、不重复 bump：回退 tag，写 `docs/release-pending.md`。
+- 发布失败（publish.yml workflow 红）不重试、不重复 bump：回退 tag，写 `docs/release-pending.md`。
 
 ## 6. 代码约定
 

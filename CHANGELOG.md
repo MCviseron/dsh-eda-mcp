@@ -3,13 +3,14 @@
 > 只记改动要点：这一版改了什么就写什么，不展开原因、证据与取舍。
 > 根因与误判见 `docs/pitfalls.md`，现状见 `docs/project-status.md`。1.0.0 之前为历史归档。
 
-## 未发布（unreleased，预期 v2.1.0）
+## 2.0.4 — 2026-12-08
 
-### Agent 布局作业指导增强（新功能档：本地 commit 暂持，待指示再 push+发版）
+### Agent 布局作业指导增强（指导内容与文档，无逻辑代码变化）
 
 - `src/bridge/workflow-guide.ts` + `src/skills-content.ts`：原理图手工布线硬约束（P25：共线重叠拒绝/穿引脚列=误接/stub 纪律/T 触=短路/移器件后禁止批量手工重布线）+ 网络标签决策规则（addNetLabel 已核验存在）+ PCB 自动布线收尾事实（P26：作业计数 oracle/DRC 明细模式/层感知扫描/外科手术修复/铺铜 API 归属）。
 - `docs/schematic-workflow.md`：重跑 `pnpm docs` 再生成——旧版残留 v4.1 已废弃工具名（生成管线在重构期未重跑的漂移产物）。
 - `docs/project-status.md`：schematic-workflow.md 描述修正（生成文档，源 = skills-content.ts）。
+- `AGENTS.md` §5 / `docs/RELEASE.md`：npm 发布机制入档——tag 触发 OIDC trusted publishing（`publish.yml`），CLI 发布路径废弃。
 
 ## 2.0.3 — 2026-12-08
 
