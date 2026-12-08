@@ -3,6 +3,15 @@
 > 只记改动要点：这一版改了什么就写什么，不展开原因、证据与取舍。
 > 根因与误判见 `docs/pitfalls.md`，现状见 `docs/project-status.md`。1.0.0 之前为历史归档。
 
+## 2.0.1 — 2026-12-08
+
+### 发布流程规则文档（无代码行为变化）
+
+- 发版分级硬性规则入档（AGENTS.md §5）：修复类补丁（含文档级小改）直接 push+发版；新功能/重构类本地 commit 暂持待指示；文档梳理为发版前必做。
+- GitHub Release 流程：npm 发布后由 Lead 用 gh 发布（正文 = 逐版本文件）；gh 装于 `D:\GitHubCLI`。
+- 常设规则：新口头约定必须当场写入对应文档（AGENTS.md §3）。
+- AGENTS.md / CONTRIBUTING / release.md 同步修正过时描述（zip 流、线协议版本对、旧 tag 规则）。
+
 ## 2.0.0 — 2026-12-08
 
 ### 基础性重构：接入嘉立创 EDA 专业版 v4.1 官方 AI CLI
