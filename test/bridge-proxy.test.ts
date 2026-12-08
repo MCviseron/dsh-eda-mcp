@@ -182,6 +182,86 @@ async function main(): Promise<void> {
   const guide: any = await executeValueTool('eda_workflow_guide', {}, ctxWith(mockCli()))
   checkTrue('guide covers official rules + order confirmation', guide.guide.includes('doc.api') && guide.guide.includes('下单前必须经用户确认') && guide.guide.includes('4.1.70'))
 
+  // --- auto layout/routing hard gate (default off; env DSH_EDA_ALLOW_AUTO_LAYOUT=1 opens it) ---
+  const gateCtx = () => ctxWith(mockCli())
+  const callInvoke = (ctx: any, input: any) => handleMethod('tools/call', { name: 'lceda-pro.call', arguments: { path: 'invoke', input } }, ctx)
+  const isBlocked = (r: any) => r && r.isError === true && typeof r.content?.[0]?.text === 'string' && r.content[0].text.includes('disabled')
+
+  // (a) gate off + trigger API -> blocked, never forwarded
+  for (const code of [
+    'await eda.pcb_Document.startAutoRouting({})',
+    'await eda.pcb_Document.startAutoLayout()',
+    'await eda.pcb_Document.autoRouting({})',
+    'await eda.sch_Document.autoLayout()',
+    'await eda.pcb_Document.importAutoRouteJsonFile("f")',
+    'await eda.pcb_Document.importAutoRouteSesFile("f")',
+    'await eda.pcb_Document.importAutoLayoutJsonFile("f")',
+    'await eda.pcb_Document.auto_rout()',
+  ]) {
+    const ctx = gateCtx()
+    const r: any = await callInvoke(ctx, { session: 's', code })
+    checkTrue('gate blocks: ' + code.slice(0, 52), isBlocked(r))
+    checkTrue('blocked call not forwarded: ' + code.slice(0, 32), ctx.cli.calls.length === 0)
+  }
+
+  // (b) gate off + harmless invoke -> forwarded untouched
+  const harmlessCtx = gateCtx()
+  const harmless: any = await callInvoke(harmlessCtx, { session: 's', code: 'return 1+1' })
+  checkTrue('harmless invoke passes', harmless.isError !== true)
+  check('harmless invoke forwarded', harmlessCtx.cli.calls[0]?.kind, 'raw')
+
+  // (c) job management must NOT be blocked
+  for (const code of [
+    'return await eda.pcb_Document.getAutoJobStatus()',
+    'await eda.pcb_Document.cancelAutoJob()',
+    'return await eda.pcb_Document.getAutoJobLog()',
+  ]) {
+    const ctx = gateCtx()
+    const r: any = await callInvoke(ctx, { session: 's', code })
+    checkTrue('job management passes: ' + code.slice(20, 50), r.isError !== true && ctx.cli.calls.length === 1)
+  }
+
+  // (d) codeFile with trigger code -> blocked; '-' (stdin) is not a file
+  const gateFile = path.join(os.tmpdir(), 'dsh-eda-gate-test-snippet.js')
+  await fs.writeFile(gateFile, 'await eda.pcb_Document.startAutoRouting({})')
+  const cfCtx = gateCtx()
+  const cfBlocked: any = await callInvoke(cfCtx, { session: 's', codeFile: gateFile })
+  checkTrue('codeFile trigger blocked', isBlocked(cfBlocked) && cfCtx.cli.calls.length === 0)
+  // benign inline code must not mask a malicious codeFile (official CLI may prefer the file)
+  const mixCtx = gateCtx()
+  const mixBlocked: any = await callInvoke(mixCtx, { session: 's', code: 'return 1', codeFile: gateFile })
+  checkTrue('benign code + malicious codeFile blocked', isBlocked(mixBlocked))
+  await fs.writeFile(gateFile, 'return 1+1')
+  const cfOkCtx = gateCtx()
+  const cfOk: any = await callInvoke(cfOkCtx, { session: 's', codeFile: gateFile })
+  checkTrue('harmless codeFile passes', cfOk.isError !== true)
+  const stdinCtx = gateCtx()
+  const stdinR: any = await callInvoke(stdinCtx, { session: 's', codeFile: '-' })
+  checkTrue("codeFile '-' not read as file", stdinR.isError !== true)
+  await fs.unlink(gateFile)
+
+  // non-invoke paths are never gated, even with trigger-looking input
+  const doctorCtx = gateCtx()
+  const doctorR: any = await handleMethod('tools/call', { name: 'lceda-pro.call', arguments: { path: 'doctor', input: { note: 'autoRouting' } } }, doctorCtx)
+  checkTrue('non-invoke path unaffected', doctorR.isError !== true && doctorCtx.cli.calls.length === 1)
+  const helpCtx = gateCtx()
+  await handleMethod('tools/call', { name: 'lceda-pro.help', arguments: { path: 'autoRouting' } }, helpCtx)
+  checkTrue('help passthrough unaffected', helpCtx.cli.calls.length === 1)
+
+  // gate open (env=1) in a child process: trigger code is forwarded
+  const { spawnSync } = await import('node:child_process')
+  const openGate = spawnSync(process.execPath, ['--experimental-strip-types', '-e', `
+    import('./src/bridge/index.ts').then(async (m) => {
+      const calls = []
+      const ctx = { cli: { callToolRaw: async (name, args) => { calls.push({ name, args }); return { content: [{ type: 'text', text: 'ok' }] } } }, env: process.env, timeoutMs: 5000, state: m.createBridgeState() }
+      const r = await m.handleMethod('tools/call', { name: 'lceda-pro.call', arguments: { path: 'invoke', input: { session: 's', code: 'await eda.pcb_Document.startAutoRouting({})' } } }, ctx)
+      console.log(JSON.stringify({ isError: r.isError === true, forwarded: calls.length }))
+    })
+  `], { cwd: process.cwd(), env: { ...process.env, DSH_EDA_ALLOW_AUTO_LAYOUT: '1' }, encoding: 'utf8' })
+  let openResult: any = {}
+  try { openResult = JSON.parse(openGate.stdout.trim().split(String.fromCharCode(10)).pop() ?? '{}') } catch { /* reported below */ }
+  check('env=1 opens the gate (forwarded, not blocked)', openResult, { isError: false, forwarded: 1 })
+
   // shutdown timing (P8/P16): kill then immediate exit, <100ms, idempotent
   const events: string[] = []
   const t0 = performance.now()

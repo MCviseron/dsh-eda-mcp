@@ -24,6 +24,8 @@ export interface EdaMcpConfig {
   edaExecutable?: string
   /** Pin one editor session id; empty lets the bridge pick the first alive session. */
   edaSessionId?: string
+  /** Hard gate: when false (default) the bridge rejects auto layout/routing invoke calls. */
+  allowAutoLayoutRouting?: boolean
 }
 
 /**
@@ -43,6 +45,8 @@ export const Config = z.object({
    * frozen resolution order: first alive session with a path, then first alive.
    */
   edaSessionId: z.string().default('').volatile(),
+  /** Hard gate for auto layout/routing (default off: place and route by hand). */
+  allowAutoLayoutRouting: z.boolean().default(false).volatile(),
 })
 
 /** Hooks a settings registration hands to the DSH settings seam. */
@@ -166,6 +170,7 @@ function bridgeLaunchFor(active: EdaMcpConfig) {
   // back to the schema default otherwise, so a stale wrapper can never produce a
   // client config that fails validation.
   const toolCallTimeoutMs = numberField(active.toolCallTimeoutMs, 60000)
+  const allowAutoLayoutRouting = booleanField(active.allowAutoLayoutRouting, false)
   return {
     transport: 'stdio' as const,
     serverName: 'jlceda',
@@ -177,6 +182,7 @@ function bridgeLaunchFor(active: EdaMcpConfig) {
       // The bridge resolver falls back to the registry / install dirs / PATH when empty.
       DSH_EDA_EXECUTABLE: typeof active.edaExecutable === 'string' ? active.edaExecutable : '',
       DSH_EDA_SESSION_ID: typeof active.edaSessionId === 'string' ? active.edaSessionId : '',
+      DSH_EDA_ALLOW_AUTO_LAYOUT: allowAutoLayoutRouting ? '1' : '0',
     },
     cwd: dirname(BRIDGE_PATH),
     toolCallTimeoutMs,

@@ -11,6 +11,7 @@ export interface EdaMcpSettings {
   toolCallTimeoutMs?: number
   edaExecutable?: string
   edaSessionId?: string
+  allowAutoLayoutRouting?: boolean
 }
 
 export interface EdaMcpSettingsCardState {
@@ -529,6 +530,13 @@ export function EdaMcpSettingsCard(props: EdaMcpSettingsCardProps) {
           value={draft.announceToAgent ?? true}
           disabled={disabled}
           onChange={(value) => { clearNotice(); update('announceToAgent', value) }}
+        />
+        <BooleanField
+          label={t('settings.allowAutoLayoutRouting')}
+          hint={t('settings.allowAutoLayoutRoutingHint')}
+          value={draft.allowAutoLayoutRouting ?? false}
+          disabled={disabled}
+          onChange={(value) => { clearNotice(); update('allowAutoLayoutRouting', value) }}
         />
         <NumberField
           label={t('settings.toolCallTimeoutMs')}

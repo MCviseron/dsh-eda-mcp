@@ -24,6 +24,28 @@ import { WORKFLOW_GUIDE, WORKFLOW_SUMMARY } from './workflow-guide.ts'
 
 const VERSION = '4.1.0'
 const TOOL_TIMEOUT_MS = Number(process.env.DSH_EDA_MCP_TOOL_TIMEOUT_MS ?? 60000)
+// Hard gate for auto layout/routing (off by default; see allowAutoLayoutRouting config).
+const ALLOW_AUTO_LAYOUT = (process.env.DSH_EDA_ALLOW_AUTO_LAYOUT ?? '0') === '1'
+// Triggers auto layout/routing on PCB_Document / SCH_Document (verified via doc api):
+// startAutoRouting / startAutoLayout / autoRouting / autoLayout / importAutoRoute* / importAutoLayout*.
+// Job management (getAutoJobStatus / cancelAutoJob / getAutoJobLog) deliberately NOT matched.
+const AUTO_LAYOUT_RE = /auto.?rout|auto.?layout/i
+
+async function checkAutoLayoutGate(args) {
+  if (String((args && args.path) || '') !== 'invoke') return null
+  const input = (args && args.input) || {}
+  let src = typeof input.code === 'string' ? input.code : ''
+  const cf = input.codeFile
+  if (typeof cf === 'string' && cf !== '-') {
+    // Check the file EVEN WHEN inline code exists: the official CLI may prefer
+    // codeFile, so a benign code + malicious codeFile must not slip through.
+    try { src += String.fromCharCode(10) + await readFile(cf, 'utf8') } catch { /* unreadable codeFile: gate checks what it can read */ }
+  }
+  if (!src) return null
+  const m = src.match(AUTO_LAYOUT_RE)
+  if (m) return 'Auto layout/routing is disabled (allowAutoLayoutRouting=false). Enable it in the plugin settings or confirm with the user before routing. Blocked call: "' + m[0] + '".'
+  return null
+}
 const BRIEF_TAG = '[dsh-eda-spec]'
 
 const A4_FRAME = { left: 0, bottom: 0, right: 1170, top: 825 }
@@ -564,6 +586,11 @@ export async function handleMethod(method, params, ctx) {
     const name = String((params && params.name) || '')
     const args = (params && params.arguments) || {}
     if (OFFICIAL_TOOL_NAMES.has(name)) {
+      // Hard gate: block auto layout/routing invokes unless explicitly allowed.
+      if (name === 'lceda-pro.call' && !ALLOW_AUTO_LAYOUT) {
+        const blocked = await checkAutoLayoutGate(args)
+        if (blocked) return toolError(blocked)
+      }
       // Passthrough: keep the official result shape (content/isError) untouched.
       try { return await ctx.cli.callToolRaw(name, args) }
       catch (error) { return toolError(error instanceof Error ? error.message : String(error)) }
