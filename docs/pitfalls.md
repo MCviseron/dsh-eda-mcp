@@ -152,3 +152,9 @@
 - **丝印文本**：PCB 丝印是 `PCB_PrimitiveString`（搜 "String"；搜 "Text" 只命中 SCH_ 原理图文本）。`create(layer, x, y, text, fontFamily, fontSize, lineWidth, alignMode, rotation, reverse, expansion, mirror, lock)`——丝印用 layer 3（TOP_SILKSCREEN），官方示例 fontSize 45 / lineWidth 6 / alignMode 3（左下）。
 - **定位孔（NPTH）**：`pcb_PrimitivePad.create(layer, padNumber, x, y, rotation, ['ELLIPSE',d,d], '', ['ROUND',d], 0,0,0, metallization, padType)`。**必须放 layer 12（多层通孔）+ `metallization:false`**——我最初错放 layer 1，审计 `nonPlatedHoles` 只查 layer 12（`getAll(12,…)` 过滤 `metallization===false`），layer 1 的孔不计入、`mounting-hole` 警告持续；改 layer 12 后 3×3.2mm 角孔被认下。
 - **审计口径**：`eda_design_audit`/checklist 的 copper-pour / silkscreen-text / mounting-hole 三警告分别对应 `pours>0` / `silkCount>0` / `nonPlatedHoles>0`；实测三项全清，且铺铜/定位孔/丝印**未引入新 DRC 违规**。
+
+### P24 设置变更不自动传播到桥（拨开关须 reconnect 才生效）
+
+- **根因**：UI 拨 `allowAutoLayoutRouting` 等 → 配置 `value` 变（describe `value=true`），但运行中桥的 spawn env 不变（门控按旧 env 继续拦）。宿主 `onChange→sync→remountClient()` 自动重挂有竞态（注释：前一个 fiber dispose 完才能重挂），没真正重建桥子进程。**双向**：拨 OFF 也不会立刻关门。
+- **证据**：describe `value=true` 而 typeof 被拦；diagnostics launchConfig 已含 `DSH_EDA_ALLOW_AUTO_LAYOUT=1`；显式 `POST /reconnect` 重建桥后 typeof 才放行（返回 `function`）。
+- **修法（用户选务实路线）**：卡片在环境字段（`allowAutoLayoutRouting`/`edaExecutable`/`edaSessionId`/`toolCallTimeoutMs`）提交后自动调 `/reconnect`——toggle 即时、文本 600ms 防抖；`enabled`/`announceToAgent` 不触发（宿主 sync 处理、remountClient 自身查 enabled 兜底）。根因修（让 sync 的 remount 可靠）未做——卡片侧 workaround 稳定，真机验证需重载 DSH 客户端。

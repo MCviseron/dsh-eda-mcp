@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { Switch } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
@@ -159,6 +159,9 @@ export class EdaMcpSettingsCardController {
     }
   }
 }
+
+/** Fields that become the bridge child's spawn env: a commit must be followed by /reconnect. */
+const ENV_FIELDS: ReadonlyArray<keyof EdaMcpSettings> = ['allowAutoLayoutRouting', 'edaExecutable', 'edaSessionId', 'toolCallTimeoutMs']
 
 export type EdaMcpSettingsCardProps =
   PropsRuntime<'settings.section'>
@@ -381,6 +384,9 @@ export function EdaMcpSettingsCard(props: EdaMcpSettingsCardProps) {
   const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string } | undefined>()
   const [status, setStatus] = useState<EdaCardStatus | undefined>()
   const [statusLoading, setStatusLoading] = useState(false)
+  const [applying, setApplying] = useState(false)
+  const envTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const pendingEnv = useRef<Partial<EdaMcpSettings>>({})
 
   const refreshStatus = async (): Promise<EdaCardStatus> => {
     setStatusLoading(true)
@@ -392,6 +398,44 @@ export function EdaMcpSettingsCard(props: EdaMcpSettingsCardProps) {
       setStatusLoading(false)
     }
   }
+
+  const cancelEnvAutoApply = (): void => {
+    if (envTimer.current !== undefined) clearTimeout(envTimer.current)
+    envTimer.current = undefined
+    pendingEnv.current = {}
+  }
+
+  // Env-class fields reach the bridge only through its spawn env, so a commit
+  // is followed by an explicit /reconnect: the host's own remount races (Lead
+  // measured the running child keeping the old env until /reconnect).
+  const applyEnvFields = async (fields: Partial<EdaMcpSettings>): Promise<void> => {
+    if (Object.keys(fields).length === 0) return
+    setApplying(true)
+    setNotice(undefined)
+    try {
+      await props.save(fields)
+      await props.reconnect()
+      setNotice({ kind: 'ok', text: t('settings.autoApplied') })
+      void refreshStatus()
+    } catch (error) {
+      setNotice({ kind: 'error', text: t('settings.autoApplyFailed') + ': ' + (error instanceof Error ? error.message : String(error)) })
+    } finally {
+      setApplying(false)
+    }
+  }
+
+  const queueEnvField = (field: keyof EdaMcpSettings, value: unknown): void => {
+    pendingEnv.current = { ...pendingEnv.current, [field]: value }
+    if (envTimer.current !== undefined) clearTimeout(envTimer.current)
+    envTimer.current = setTimeout(() => {
+      envTimer.current = undefined
+      const fields = pendingEnv.current
+      pendingEnv.current = {}
+      void applyEnvFields(fields)
+    }, 600)
+  }
+
+  useEffect(() => () => { if (envTimer.current !== undefined) clearTimeout(envTimer.current) }, [])
 
   useEffect(() => {
     if (!seeded && state.status === 'ready') {
@@ -407,18 +451,25 @@ export function EdaMcpSettingsCard(props: EdaMcpSettingsCardProps) {
 
   if (state.status === 'loading') return null
 
-  const disabled = !state.writable || saving || testing || reconnecting
+  const disabled = !state.writable || saving || testing || reconnecting || applying
   const update = (field: keyof EdaMcpSettings, value: unknown): void => {
     setDraft(current => ({ ...current, [field]: value }))
   }
   const clearNotice = (): void => { setNotice(undefined) }
 
   const onSave = async (): Promise<void> => {
+    cancelEnvAutoApply()
     setSaving(true)
     setNotice(undefined)
+    const envChanged = ENV_FIELDS.some(field => (draft[field] ?? null) !== (state.config?.[field] ?? null))
     try {
       await props.save(draft)
-      setNotice({ kind: 'ok', text: t('settings.saved') })
+      if (envChanged) {
+        await props.reconnect()
+        setNotice({ kind: 'ok', text: t('settings.autoApplied') })
+      } else {
+        setNotice({ kind: 'ok', text: t('settings.saved') })
+      }
       void refreshStatus()
     } catch (error) {
       setNotice({ kind: 'error', text: t('settings.saveFailed') + ': ' + (error instanceof Error ? error.message : String(error)) })
@@ -428,12 +479,19 @@ export function EdaMcpSettingsCard(props: EdaMcpSettingsCardProps) {
   }
 
   const onReset = async (): Promise<void> => {
+    cancelEnvAutoApply()
     setSaving(true)
     setNotice(undefined)
+    const envWasSet = ENV_FIELDS.some(field => state.config?.[field] !== undefined)
     try {
       await props.resetAll()
       setDraft(state.config ?? {})
-      setNotice({ kind: 'ok', text: t('settings.saved') })
+      if (envWasSet) {
+        await props.reconnect()
+        setNotice({ kind: 'ok', text: t('settings.autoApplied') })
+      } else {
+        setNotice({ kind: 'ok', text: t('settings.saved') })
+      }
       void refreshStatus()
     } catch (error) {
       setNotice({ kind: 'error', text: t('settings.saveFailed') + ': ' + (error instanceof Error ? error.message : String(error)) })
@@ -443,6 +501,7 @@ export function EdaMcpSettingsCard(props: EdaMcpSettingsCardProps) {
   }
 
   const onTest = async (): Promise<void> => {
+    cancelEnvAutoApply()
     setTesting(true)
     setNotice(undefined)
     try {
@@ -464,6 +523,7 @@ export function EdaMcpSettingsCard(props: EdaMcpSettingsCardProps) {
   }
 
   const onReconnect = async (): Promise<void> => {
+    cancelEnvAutoApply()
     setReconnecting(true)
     setNotice(undefined)
     try {
@@ -536,14 +596,14 @@ export function EdaMcpSettingsCard(props: EdaMcpSettingsCardProps) {
           hint={t('settings.allowAutoLayoutRoutingHint')}
           value={draft.allowAutoLayoutRouting ?? false}
           disabled={disabled}
-          onChange={(value) => { clearNotice(); update('allowAutoLayoutRouting', value) }}
+          onChange={(value) => { clearNotice(); update('allowAutoLayoutRouting', value); cancelEnvAutoApply(); void applyEnvFields({ allowAutoLayoutRouting: value }) }}
         />
         <NumberField
           label={t('settings.toolCallTimeoutMs')}
           hint={t('settings.toolCallTimeoutMsHint')}
           value={draft.toolCallTimeoutMs}
           disabled={disabled}
-          onChange={(value) => { clearNotice(); update('toolCallTimeoutMs', value) }}
+          onChange={(value) => { clearNotice(); update('toolCallTimeoutMs', value); queueEnvField('toolCallTimeoutMs', value) }}
         />
         <TextField
           label={t('settings.edaExecutable')}
@@ -551,15 +611,17 @@ export function EdaMcpSettingsCard(props: EdaMcpSettingsCardProps) {
           value={draft.edaExecutable}
           placeholder="lceda-pro.exe"
           disabled={disabled}
-          onChange={(value) => { clearNotice(); update('edaExecutable', value) }}
+          onChange={(value) => { clearNotice(); update('edaExecutable', value); queueEnvField('edaExecutable', value) }}
         />
         <TextField
           label={t('settings.edaSessionId')}
           hint={t('settings.edaSessionIdHint')}
           value={draft.edaSessionId}
           disabled={disabled}
-          onChange={(value) => { clearNotice(); update('edaSessionId', value) }}
+          onChange={(value) => { clearNotice(); update('edaSessionId', value); queueEnvField('edaSessionId', value) }}
         />
+
+        <p style={{ ...hintStyle, margin: '4px 0 0' }}>{t('settings.envAutoReconnectHint')}</p>
 
         <div style={fieldStyle}>
           <span style={labelStyle}>{t('settings.statusTitle')}</span>
