@@ -28,6 +28,8 @@
 
 提交前自检：`CHANGELOG` 里出现「根因」「实测」「A/B」「为什么」这类内容 → 挪去 `docs/pitfalls.md`；要点本身不要漏。
 
+**新约定必须入文件**：用户口头约定 / 临时规则（发版、流程、设计标准等易忘事项）确认后当场写进对应文档——发版相关 → 本文件 §5 与 `docs/release.md`；根因教训 → `docs/pitfalls.md`；现状变化 → `docs/project-status.md`。只留在会话上下文里等于不存在（上下文会被压缩丢失）。
+
 ## 4. 验证纪律（最容易被违反的一条）
 
 - **不允许用「本地自证」当成结论**：本地构建通过不等于**发布包**正确（P1 就是这么漏了 7 个版本）。凡涉及发布物，必须用发布对象核对：
@@ -52,6 +54,7 @@
 - 定时巡检任务按 `自动发版授权` 自行发版；两者冲突时以任务 prompt 的书面限制为准。
 - 改依赖区间必须同步 `pnpm-lock.yaml`（`pnpm install --lockfile-only`），否则 CI 在 Install 步骤失败（P4）。
 - 发版前跑 `pnpm check`（typecheck + 11 套测试 + contract-check + build + guard:bundle）。
+- npm 发布后**必须补 GitHub Release**（由 Lead 用 gh 发，勿忘）：`gh release create v<版本> --title "<版本> — <主题>" --notes-file docs/releases/v<版本>.md`；gh 装于 `D:\GitHubCLI\bin`（用户 PATH 已含，认证 MCviseron）；正文即逐版本文件（自带 compare 链接），清单见 `docs/release.md` §6。
 - 发布失败（403/2FA/staged）不重试、不重复 bump：回退 tag，写 `docs/release-pending.md`。
 
 ## 6. 代码约定
