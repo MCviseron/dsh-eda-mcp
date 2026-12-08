@@ -122,3 +122,14 @@
 - **根因**：v4.1 官方 CLI 取代了「自研扩展是唯一编程入口」的前提；P1 的整类问题（时区指纹/上传/校验）随之消失。
 - **处理**：删 jlc-extension/、scripts/zip.mjs、extension-digest.expected.json、下载/校验路由；旧扩展建议用户从扩展管理器移除。服务器旧 zip 保留供旧版用户，不再更新。
 - **迁移**：要求客户端 ≥4.1.70（waitForAllDocsConsistent 需 ≥4.1.118）；浏览器/在线版不支持 CLI 会话。出处：cli.html「准备工作」+ release-note/v4.1.x。
+
+## 官方 CLI Source API 使用坑（2026-12 真机验收发现）
+
+### P21 Source API 的四个陷阱（MusicPlayer 验收实测）
+
+- **`update()` 部分字段会破坏器件关联**：`sch_SourcePrimitiveComponent.update({primitiveId, x, y})` 移动后器件丢失 device/footprint 链接（DRC 报 MISSDEVICE/MISSFOOTPRINT fatal）。修复：`replace({primitiveId, libraryUuid, name})` 原地重绑（保留位置与 designator），再重标 NC 引脚。**移动器件后必须 replace 重绑。**
+- **标签会被重叠走线劫持**：网络标签锚在多条重叠走线的公共点上时，会附到其中一条（实测 CC2/USB_D+ 标签落到相邻器件的桩线上，造成 U4.VCC→CC2、U4.GND→USB_D+ 的真实误接）。桩线走廊必须互不重叠；标签只放在自己那条线的端点。
+- **标签不会事后重附着**：删除标签所附的走线后，标签成为惰性孤儿，不会自动附到同坐标的新走线上。重建走线后要重新添加标签（旧的需 removeNetLabel 或任其惰性）。
+- **`pcb_PrimitiveComponent.getAll(undefined, true)` 的第二参是 primitiveLock**（按锁定过滤），不是「包含未放置」——传 true 会返回空列表，误判为导入失败。无参 `getAll()` 才是全量。
+
+其余实测事实：net 名含 `+`（USB_D+）在原理图与 PCB 网表均有效；`pcb_PrimitiveComponent.modify(id, {x, y})` 有效；引脚对象带 `pinId`（`<compId>-eN`）供 setNoConnect；`sch_PrimitiveWire.get(id)` 可读 `{line, net}` 用于诊断走线归属。
