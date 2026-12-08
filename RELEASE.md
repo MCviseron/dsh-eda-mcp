@@ -14,7 +14,7 @@
 ## 版本列表
 | 版本 | 状态 | 文件 |
 | --- | --- | --- |
-| v2.0.0 — v4.1 官方 AI CLI 基础性重构 | 草稿 / 未发布 | [docs/releases/v2.0.0.md](docs/releases/v2.0.0.md) |
+| v2.0.0 (2026-12-08) — v4.1 官方 AI CLI 基础性重构 | 已发布 | [docs/releases/v2.0.0.md](docs/releases/v2.0.0.md) |
 | v1.1.12 (2026-12-06) | 已发布 | [docs/releases/v1.1.12.md](docs/releases/v1.1.12.md) |
 
 > 更早版本的要点见 CHANGELOG.md（1.0.0 之前为历史归档）。

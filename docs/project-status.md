@@ -25,7 +25,7 @@ DSH Host ──MCP(stdio)──> lib/bridge.mjs（代理 + 增值层）
 - **桥进程** `src/bridge/index.ts` → `lib/bridge.mjs`：对 DSH 是一个 MCP stdio server；内部 spawn 官方 `lceda-pro --mcp stdio` 子进程作为 MCP client。工具面 = 官方 3 透传 + 8 增值。
 - **官方传输层** `src/bridge/official-cli.ts`：可执行解析、JSON-RPC 客户端、信封双层检查、懒启动/重spawn、退场。
 - **取数片段** `src/bridge/snippets.ts`：8 个增值工具的 invoke JS（async 函数体，`__CLI__.args` 传参）。
-- **浏览器半** `src/client/*` → `lib/client.js`：设置卡片（开关、CLI 路径/版本/连接状态）。
+- **浏览器半** `src/client/*` → `lib/client.js`：设置卡片（开关、CLI 路径/版本/连接状态；环境字段提交后自动重连桥）。
 
 ## 3. 目录与模块
 
@@ -68,8 +68,8 @@ DSH Host ──MCP(stdio)──> lib/bridge.mjs（代理 + 增值层）
 
 ## 6. 配置项
 
-`enabled`、`announceToAgent`、`toolCallTimeoutMs`(默认 60000)、`edaExecutable`(留空按 env/PATH/常见目录解析)、`edaSessionId`(留空自动解析会话)。
-**已删除** `allowRawApi` / `allowAutoLayoutRouting`。
+`enabled`、`announceToAgent`、`toolCallTimeoutMs`(默认 60000)、`edaExecutable`(留空按 env/PATH/常见目录解析)、`edaSessionId`(留空自动解析会话)、`allowAutoLayoutRouting`(默认 false：硬门控，桥拦截自动布局/布线 invoke)。
+**已删除** `allowRawApi`。设置卡片提交环境字段后自动重连桥（拨动即生效，见 P24）。
 
 ## 7. 兼容性
 
@@ -85,9 +85,10 @@ DSH Host ──MCP(stdio)──> lib/bridge.mjs（代理 + 增值层）
 ## 9. 已知限制
 
 - 多数增值工具要求有编辑器会话且文档已打开；无会话返回可读错误。
-- 覆铜/填充在旧 EDA 3.2.186 上无法经 API 创建（P10）；v4.1 能力以 `doc.api` 现查为准。
+- 覆铜/填充在旧 EDA 3.2.186 上无法经 API 创建（P10）；v4.1.126 实测铺铜/丝印/定位孔可经 API 完成（P23），其余能力以 `doc.api` 现查为准。
 - 官方 `--mcp http` 暴露到 localhost 之外必须设 `--token`。
 - PowerShell 捕获不到官方 CLI stdout（P17）；桥用 node spawn 不受影响，人工作业用 bash。
+- `allowAutoLayoutRouting` 门控只覆盖 MCP 工具面（拦 invoke 与 codeFile）；Agent 经 shell 直调 `lceda-pro` 不在门控范围内。
 
 ## 10. 文档地图
 
@@ -96,7 +97,7 @@ DSH Host ──MCP(stdio)──> lib/bridge.mjs（代理 + 增值层）
 | `AGENTS.md` | agent 工作规则（必读顺序、验证纪律、文档维护） |
 | `docs/project-status.md` | 本文：现状、模块、命令、限制 |
 | `docs/refactor-v4.1-plan.md` | v4.1 重构冻结规格（架构契约） |
-| `docs/pitfalls.md` | 根因档案（P1…P20） |
+| `docs/pitfalls.md` | 根因档案（P1…P24） |
 | `docs/release.md` | 发版步骤（zip 流已废弃） |
 | `RELEASE.md` / `docs/releases/` | GitHub Releases 格式发布说明索引 + 逐版本详细文件 |
 | `docs/dsh-version-sweep.md` | 每周巡检流程与判定表 |

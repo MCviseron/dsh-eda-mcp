@@ -113,8 +113,9 @@ Remove-Item -Force "$env:USERPROFILE\.dsh\profiles\desktop\pnpm-lock.yaml"
 | `toolCallTimeoutMs` | 60000 | 单次调用预算（1000–300000） |
 | `edaExecutable` | '' | lceda-pro 可执行路径；留空按 env / PATH / 常见目录解析 |
 | `edaSessionId` | '' | 指定会话 id；留空自动解析（优先有工程路径的 alive 会话） |
+| `allowAutoLayoutRouting` | false | 自动布局/布线硬门控：关闭时桥拦截相关 invoke 调用；拨动即生效（自动重连） |
 
-旧字段 `allowRawApi` / `allowAutoLayoutRouting` 已删除：官方 call 面天然 raw，自动布局布线约束改由工作流向导承载。
+旧字段 `allowRawApi` 已删除（官方 call 面天然 raw）。`allowAutoLayoutRouting` 语义变更：默认关，关闭时桥硬拦自动布局/布线类 invoke 调用。
 
 ## 工作流（官方标准 + 本仓库规范）
 

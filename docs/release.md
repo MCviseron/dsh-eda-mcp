@@ -12,7 +12,7 @@
 | 本机默认 registry | 通常是 `registry.npmmirror.com`（**只读镜像，不能发布**）。`publishConfig.registry` 会覆盖它；如仍报 `E403`，显式加 `--registry=https://registry.npmjs.org` |
 | 2FA | npm 现在**强制**发布时提供动态码。不带 `--otp` 不会直接失败，而是生成一个 `0.0.0-stage` 占位版并把真实版本**暂存**起来等你批准 |
 | 首次发布 | 必须**手动**完成：trusted publisher 只能对已存在的包配置 |
-| 包体积 | 约 162 kB（33 个文件），`dependencies` 只指向公开的 `@deepseek-ai/*` 与 `schemastery`，安装方不需要构建工具链 |
+| 包体积 | 约 247 kB（56 个文件，v2.0.0 实测），`dependencies` 只指向公开的 `@deepseek-ai/*`，安装方不需要构建工具链 |
 
 ## 1. 发布前自检
 
@@ -23,15 +23,14 @@ git status                          # 干净
 node -p "require('./package.json').version"   # 与即将打的 tag 一致
 git tag -l                          # 不能重复
 
-pnpm check                          # typecheck + 3 套单测 + build
+pnpm check                          # typecheck + 11 套单测 + contract-check + build + guard:bundle
 node scripts/gen-tools-doc.mjs      # 工具描述变了就重新生成 docs/tools.md
 
 npm pack --dry-run                  # 看 tarball 内容
 ```
 
-`npm pack --dry-run` 里必须能同时看到 **`lib/index.js`、`lib/client.js`、`lib/bridge.mjs`、
-`dsh-eda-bridge-extension-<线协议版本>.zip`、`cordis.patch.yml`、`docs/`**。`lib/` 与 zip 是构建产物（被 gitignore），
-由 `prepare` 脚本在打包时生成 —— 所以**打包机必须是 Windows**（zip 用 PowerShell `Compress-Archive`）。
+`npm pack --dry-run` 里必须能同时看到 **`lib/index.js`、`lib/client.js`、`lib/bridge.mjs`、`cordis.patch.yml`、`docs/`**，
+且**不得含任何 `*.zip`**（扩展流已随 v4.1 废弃）。`lib/` 是构建产物（被 gitignore），由 `prepare` 脚本在打包时生成。
 
 ## 2. 首次手动发布（必须手动，顺序不能颠倒）
 
@@ -112,7 +111,6 @@ mkdir $env:TEMP\npm-check; cd $env:TEMP\npm-check
 npm init -y
 npm i dsh-eda-mcp --registry=https://registry.npmjs.org
 dir node_modules\dsh-eda-mcp\lib            # index.js / client.js / bridge.mjs
-dir node_modules\dsh-eda-mcp\*.zip          # 扩展 zip 必须在
 node -e "import('dsh-eda-mcp').then(m => console.log(Object.keys(m).slice(0, 6)))"
 ```
 
@@ -144,14 +142,13 @@ git push --follow-tags   # CI: check → publish --provenance（OIDC，无需动
 | 版本 | 含义 | 例子 |
 |---|---|---|
 | `package.json.version` | 插件包版本 = git tag（`v` + 版本号） | `0.6.1` ↔ `v0.6.1` |
-| `lib/bridge.mjs` 的 `VERSION` + `jlc-extension/extension.json` 的 `version` | **线协议版本对**：只有白名单/内部助手变化时才一起抬，`eda_status` 会比对并报 `versionMismatch` | 均为 `0.3.5` |
+| `lib/bridge.mjs` 的 `VERSION`（桥版本号，`eda_status` 显示） | 桥工具面/代理行为变化时才抬；旧线协议版本对（含 `jlc-extension/extension.json`）随扩展流废弃 | `4.1.0` |
 
-改了 `src/bridge/` 的行为但没改白名单时，**不要**抬线协议版本 —— 否则每个用户都要重新导入 zip。
-CHANGELOG 里要写明「是否需要重新导入扩展」。
+扩展重新导入机制已不存在，用户升级后无需导入任何扩展；CHANGELOG 写明对用户的迁移影响即可。
 
 ## 6. 发布后收尾清单
 
-- [ ] `README.md` / `README.zh.md` 顶部加 npm 徽章：
+- [ ] `README.md` / `docs/README-en.md` 顶部加 npm 徽章：
       `[![npm](https://img.shields.io/npm/v/dsh-eda-mcp.svg)](https://www.npmjs.com/package/dsh-eda-mcp)`
 - [ ] README 安装小节加「从 npm 安装」三行：
 
@@ -175,7 +172,6 @@ CHANGELOG 里要写明「是否需要重新导入扩展」。
 | 发布成功但 `latest` 是 `0.0.0-stage`、真实 tgz 404 | staged publishing | §2a |
 | `E404` 安装时找不到依赖 | `@deepseek-ai/*` 版本在本机源不可用 | 用官方 registry 安装，检查 `dependencies` 版本区间 |
 | tarball 里没有 `lib/` | 打包机没跑 `prepare`（例如 `--ignore-scripts`） | 去掉 `--ignore-scripts`，或先 `pnpm build` |
-| tarball 里没有扩展 zip | 打包机不是 Windows / `Compress-Archive` 不可用 | 在 Windows 上打包 |
 | CI 报 tag 与 version 不一致 | 忘了 `npm version` | `npm version patch && git push --follow-tags` |
 | CI 报 `Bundles contain build-machine module paths` | 构建可复现性守卫 | `pnpm build` 后提交（`build.mjs` 会剥离这类注释） |
 
