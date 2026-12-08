@@ -159,3 +159,22 @@
 - **根因**：UI 拨 `allowAutoLayoutRouting` 等 → 配置 `value` 变（describe `value=true`），但运行中桥的 spawn env 不变（门控按旧 env 继续拦）。宿主 `onChange→sync→remountClient()` 自动重挂有竞态（注释：前一个 fiber dispose 完才能重挂），没真正重建桥子进程。**双向**：拨 OFF 也不会立刻关门。
 - **证据**：describe `value=true` 而 typeof 被拦；diagnostics launchConfig 已含 `DSH_EDA_ALLOW_AUTO_LAYOUT=1`；显式 `POST /reconnect` 重建桥后 typeof 才放行（返回 `function`）。
 - **修法（用户选务实路线）**：卡片在环境字段（`allowAutoLayoutRouting`/`edaExecutable`/`edaSessionId`/`toolCallTimeoutMs`）提交后自动调 `/reconnect`——toggle 即时、文本 600ms 防抖；`enabled`/`announceToAgent` 不触发（宿主 sync 处理、remountClient 自身查 enabled 兜底）。根因修（让 sync 的 remount 可靠）未做——卡片侧 workaround 稳定，真机验证需重载 DSH 客户端。
+
+## 布局重做实测（2026-12 MusicPlayer 夜战）
+
+### P25 原理图手工布线的三堵结构性墙（MusicPlayer 布局重做实测）
+
+- **现象**：批量移动器件后 132 条线全部孤儿化（wire 不随器件走）。用自研路由器重建布线，6 种布局×路由组合均不收敛（硬冲突 24-39），最终原理图回退到改动前备份。
+- **墙一——wire.create 拒绝共线重叠**：两条线共用同一直线（同 x 或同 y 走廊）且区间相接/重叠 → `create failed!`（无细节）；垂直正交交叉合法（无节点圆点=不连通）。平行线必须错开走廊。
+- **墙二——穿引脚列=误接**：密集引脚 pitch 10 单位；走线沿引脚列穿过别的网络的引脚即构成误接 → 创建被拒（或 ERC 短路）。出线必须先走 stub（≥15 单位、背离锚点）再转弯。
+- **墙三——贪心走廊布线 vs fanout 结构性死路**：长线绕行走廊必然横切其他器件的 fanout 桩区；短线优先/长线优先排序、高密度 lane（步长 10/20）、硬约束权重加大全部试过均不收敛——是结构问题，不是参数问题。
+- **对策**：官方质量原理图的长连接用**网络标签/网络端口**（不跨板画线）或 GUI 手工布线；移动器件前先备份 wire 几何，或按网络标签规划重建。回退路径已验证：kill 编辑器 → backup 换回工程文件 → 重启编辑器 → 重开工程 → 验证（器件数/线数/坐标/ERC 全对）。
+
+### P26 PCB 自动布线收尾实测（MusicPlayer 布局重做）
+
+- **作业寿命与 invoke 解耦**：invoke 超时不影响已发起的 `startAutoRouting` 作业（几何照常提交）；`getAutoJobStatus` 可能返回 null——**用图元计数当完成 oracle**（计数两次探测稳定=完成）。
+- **DRC violationCount 计组数不计对数**：`check()` 默认返回 boolean；**`check(true, false, true)` = 详细模式**（返回全部违规对+实际距离 vs 要求值）。
+- **DRC 内部 ID ≠ 图元 ID**：e936/e184 式后缀无法解析图元——需几何扫描定位；**扫描必须层感知**（track-track 只同层冲突；via 穿孔参与所有层）。忽略层会误报（实测：跨层 -0.13 误判导致全部候选被判脏）。
+- **发丝级擦边确实会出现**：引擎产出 5.9 vs 规则 6mil（2 段线 vs 1 过孔）。**外科手术修复模式**（已验证）：保存原几何 → 层感知扫描+网格搜索候选路径 → 删旧建新 → DRC 复查 → 失败自动回滚。`Line.modify` 支持端点修改（startX/startY/endX/endY/lineWidth）；`Line.create(net, layer, x1, y1, x2, y2, width, lock)`。
+- **铺铜 API 归属**：`rebuildAllCopperRegions` 在 **PCB_PrimitivePour** 下（不是 PCB_Document）；可返回空数组但铜皮实际已生成——以 audit 的 `pours` 计数为 oracle。`createPolygon` 矩形形式 `['R',x,y,w,h,0,0]`（官方示例）。
+- **布局组织后 slot 残留未复发**：验收期的 3 条 slot 违规本次重做 = 0（DRC 0、checklist verdict=pass）——有组织的摆放减少引擎擦边。

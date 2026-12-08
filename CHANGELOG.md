@@ -3,6 +3,14 @@
 > 只记改动要点：这一版改了什么就写什么，不展开原因、证据与取舍。
 > 根因与误判见 `docs/pitfalls.md`，现状见 `docs/project-status.md`。1.0.0 之前为历史归档。
 
+## 2.0.3 — 2026-12-08
+
+### 文档：布局重做教训（无包代码变化）
+
+- `docs/pitfalls.md` P25：原理图手工布线的三堵结构性墙（wire.create 拒绝共线重叠 / 穿引脚列=误接 / 贪心走廊 vs fanout 死路）+ 网络标签结论 + 已验证回退路径。
+- `docs/pitfalls.md` P26：PCB 自动布线收尾实测（作业与 invoke 解耦、计数当 oracle / DRC 详细模式 / 层感知扫描 / 外科手术修复模式 / 铺铜 API 归属）。
+- `docs/project-status.md`：文档地图 pitfalls 范围 P1…P24 → P1…P26。
+
 ## 2.0.2 — 2026-12-08
 
 ### CI 修复（无包代码变化）

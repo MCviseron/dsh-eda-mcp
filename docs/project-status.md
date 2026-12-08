@@ -97,7 +97,7 @@ DSH Host ──MCP(stdio)──> lib/bridge.mjs（代理 + 增值层）
 | `AGENTS.md` | agent 工作规则（必读顺序、验证纪律、文档维护） |
 | `docs/project-status.md` | 本文：现状、模块、命令、限制 |
 | `docs/refactor-v4.1-plan.md` | v4.1 重构冻结规格（架构契约） |
-| `docs/pitfalls.md` | 根因档案（P1…P24） |
+| `docs/pitfalls.md` | 根因档案（P1…P26） |
 | `docs/release.md` | 发版步骤（zip 流已废弃） |
 | `RELEASE.md` / `docs/releases/` | GitHub Releases 格式发布说明索引 + 逐版本详细文件 |
 | `docs/dsh-version-sweep.md` | 每周巡检流程与判定表 |
