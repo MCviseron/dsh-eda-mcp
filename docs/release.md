@@ -166,6 +166,7 @@ git push --follow-tags   # CI: check → publish --provenance（OIDC，无需动
 - [ ] 发布失败要补发时**不要重打 tag**：在 Actions 里手动运行 `publish`，勾选 `publish` 输入（`workflow_dispatch` 从 main 取代码，自动带上失败之后的所有修复；tag 校验只在 tag 触发时生效）。
 - [ ] 流水线自身失败时先本地复跑同一条命令：`pnpm check`（= typecheck + 11 套单测 + contract-check + build + guard:bundle）
 - [ ] npmmirror 已同步（`dist-tags.latest` 一致）
+- [ ] GitHub Release 由 Lead 用 gh 发布：`gh release create v<版本> --title "<版本> — <主题>" --notes-file docs/releases/v<版本>.md`（gh 装在 `D:\GitHubCLI\bin`，用户 PATH 已含；正文即版本文件，自带 compare 链接）
 
 ## 7. 已知失败模式速查
 
