@@ -5,7 +5,7 @@
 ## 1. 动手前的必读顺序（硬性）
 
 1. **`docs/project-status.md`（必须完整读完）** — 现状、模块地图、命令、服务器、限制。约 100 行，一次 `read` 可读全。
-2. **`docs/pitfalls.md`（必须完整读完）** — 根因档案 P1…P16。改到相关模块时，先对照该条，避免重犯。约 100 行。
+2. **`docs/pitfalls.md`（必须完整读完）** — 根因档案 P1…P24。改到相关模块时，先对照该条，避免重犯。约 160 行。
 3. 任务相关的专项文档：发版 → `docs/release.md`；DSH 版本巡检 → `docs/dsh-version-sweep.md`；工具行为 → `docs/tools.md`；PCB 规则 → `docs/design-rules.md`；原理图作业 → `docs/schematic-workflow.md`。
 
 **规则：未完整读完 1 与 2 之前，不要修改代码、不要打 tag、不要发布。**
@@ -30,19 +30,28 @@
 
 ## 4. 验证纪律（最容易被违反的一条）
 
-- **不允许用「本地自证」当成结论**：本地 digest 与本地 zip 一致、本地 zip 与服务器一致，都不等于**发布包**里的指纹正确（P1 就是这么漏了 7 个版本）。凡涉及发布物，必须用发布/线上对象核对：
-  - 发布后回读 tarball：`npm pack dsh-eda-mcp@<ver>` → `tar -xzOf … package/lib/extension-digest.json`；
-  - 服务器文件用 HTTP 拉取后算 sha256，与上一步比对；
+- **不允许用「本地自证」当成结论**：本地构建通过不等于**发布包**正确（P1 就是这么漏了 7 个版本）。凡涉及发布物，必须用发布对象核对：
+  - 发布后回读 tarball：`npm pack dsh-eda-mcp@<ver>` → 核对 `package/lib/` 三件套（index.js / client.js / bridge.mjs）、版本号、无已废弃产物残留（zip / digest 流随 v2.0.0 废弃，见 P20）；
   - npm 可见性以 **tarball 200** 为准（元数据先到、tarball 滞后数分钟，见 P7）。
 - 探针/安装类命令**显式指定官方源**：`npm_config_registry=https://registry.npmjs.org/`（本机默认是 npmmirror，滞后会被误读成不兼容，P6）。
 - 结构性结论要给证据行（文件:行号、命令输出、哈希），不接受「应该没问题」。
 
 ## 5. 发布纪律
 
-- 人类会话里未明确要求时：**不打 `v*` tag、不改 `package.json` 版本**，改动记为 unreleased 并 commit/push。
+**发布分级**（硬性约定；细化并覆盖旧「未经确认一律禁止 push/发版」——修复类小补丁为例外）：
+
+| 改动类型 | push | 发版 + tag | 版本位 | 确认前提 |
+| --- | --- | --- | --- | --- |
+| 修复类小补丁 | ✔ 立即 | ✔ 立即 | 补丁位（如 v2.0.1） | 无需等待 |
+| 新功能（用户要求或非修复类行为新增） | ✘ 仅本地 commit | ✘ 暂持 | 次版本位（如 v2.1.0） | 测试完成后等用户明确指示，再 push+发版 |
+| 重构等大改 | ✘ 仅本地 commit | ✘ 暂持 | 主版本位（如 v3.0.0） | 测试完成后等用户明确指示，再 push+发版 |
+
+- 一次改动混合多类时，按最高档执行（最保守）。
+- 「暂持」= 不改 `package.json` 版本、不打 tag、不 push；改动记入 CHANGELOG「未发布（unreleased）」节（预期版本按上表），发版时统一抬版本。
+- **文档梳理为发版前必做**：未完成不得 push、不得发版。文档标准 = 完整、统一、无歧义，覆盖 CHANGELOG、`docs/releases/`、`docs/project-status.md`、README 等。
 - 定时巡检任务按 `自动发版授权` 自行发版；两者冲突时以任务 prompt 的书面限制为准。
 - 改依赖区间必须同步 `pnpm-lock.yaml`（`pnpm install --lockfile-only`），否则 CI 在 Install 步骤失败（P4）。
-- 发版前跑 `pnpm check`（typecheck + 11 套测试 + contract-check + build + guard:bundle）；build 会校验扩展 zip 指纹钉死。
+- 发版前跑 `pnpm check`（typecheck + 11 套测试 + contract-check + build + guard:bundle）。
 - 发布失败（403/2FA/staged）不重试、不重复 bump：回退 tag，写 `docs/release-pending.md`。
 
 ## 6. 代码约定
@@ -57,7 +66,6 @@
 | 任务 | 先看 |
 | --- | --- |
 | 改工具行为 | `docs/project-status.md` §3、`docs/pitfalls.md` 相关条、`src/bridge/*` |
-| 改扩展/线协议 | `jlc-extension/`、P10、P15（线协议变更需人类确认） |
 | 发版 | `docs/release.md`、P1、P4、P7 |
 | 每周巡检 | `docs/dsh-version-sweep.md`、P5、P6 |
 | 排查「插件阻止更新」 | P8、P16 |

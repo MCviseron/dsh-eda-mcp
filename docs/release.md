@@ -32,6 +32,8 @@ npm pack --dry-run                  # 看 tarball 内容
 `npm pack --dry-run` 里必须能同时看到 **`lib/index.js`、`lib/client.js`、`lib/bridge.mjs`、`cordis.patch.yml`、`docs/`**，
 且**不得含任何 `*.zip`**（扩展流已随 v4.1 废弃）。`lib/` 是构建产物（被 gitignore），由 `prepare` 脚本在打包时生成。
 
+**文档梳理为发版前必做**：CHANGELOG、`docs/releases/`、`docs/project-status.md`、README 必须完整、统一、无歧义；未完成不得 push、不得发版（发布分级见 AGENTS.md §5）。
+
 ## 2. 首次手动发布（必须手动，顺序不能颠倒）
 
 ```powershell
@@ -137,7 +139,9 @@ git push --follow-tags   # CI: check → publish --provenance（OIDC，无需动
 > **不要再往仓库里加 `NPM_TOKEN`**：OIDC 模式下设置 `NODE_AUTH_TOKEN` 会让 npm 走 bearer token
 > 而不是 OIDC 交换，反而失败。工作流里已用注释说明。
 
-## 5. 版本约定
+## 5. 发布分级与版本约定
+
+> 发布分级为硬性约定（修复补丁直接 push+发版；新功能 / 重构类本地 commit 暂持、待用户明确指示；混合按最高档；文档梳理为发版前必做），权威表格见 **AGENTS.md §5 发布纪律**。本节保留版本号语义：
 
 | 版本 | 含义 | 例子 |
 |---|---|---|

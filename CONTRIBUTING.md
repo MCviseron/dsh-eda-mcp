@@ -78,76 +78,52 @@ plugin silently does nothing".
 - Keep a change to one concern; describe what you observed (commands, output) and
   what changed.
 - Run `pnpm check` before opening the PR.
-- Update `CHANGELOG.md` under a new version heading when behaviour, the tool set,
-  the bridge protocol, or the EDA extension allow-list changes.
-- Bridge and extension versions are compared by `eda_status` (`versionMismatch`):
-  bump `lib/bridge.mjs`'s `VERSION` and `jlc-extension/extension.json` **together
-  with** the EDA extension whenever the white-list or an internal helper changes,
-  and say so in the changelog so users know to re-import the zip.
+- Update `CHANGELOG.md` when behaviour or the tool set changes (record under the
+  unreleased heading; it becomes the version heading at release time).
+- `lib/bridge.mjs` carries a `VERSION` that `eda_status` reports; bump it only when
+  the bridge tool surface or proxy behaviour changes. The old extension wire-version
+  pair is retired with the v4.1 refactor (P20) — no re-import is ever needed again.
 
 ## Releases
 
-**Tags are created only on the maintainer's explicit request.** Commits and pushes
+**Release tiers are a hard rule — the authoritative table is AGENTS.md §5 发布纪律.**
+Summary: fix-level patches are committed, pushed, tagged and released immediately
+(patch bump, no confirmation needed); new features and refactor-class changes stay
+local commits until the maintainer gives explicit instruction (minor / major bump).
+Mixed changes follow the highest tier. Documentation tidy-up (CHANGELOG,
+`docs/releases/`, `docs/project-status.md`, README — complete, consistent,
+unambiguous) is mandatory before any push or release.
 
-The weekly DSH upgrade sweep (registry tags, seam check, the two manual contracts) is written
-down in [`docs/dsh-version-sweep.md`](docs/dsh-version-sweep.md) — follow it instead of judging by
-`latest` alone.
-to `main` are normal work and land as *unreleased* changes (own heading in
-`CHANGELOG.md`); creating a `v*` tag is a release decision and must be asked for
-first. A pushed `v*` tag also triggers the `publish` workflow, so tagging by
-accident means an accidental npm release.
+The weekly DSH upgrade sweep keeps its written authorisation (see
+[`docs/dsh-version-sweep.md`](docs/dsh-version-sweep.md)) — follow it instead of
+judging by `latest` alone. A pushed `v*` tag triggers the `publish` workflow, so
+tagging by accident means an accidental npm release.
 
 ```sh
-# only after the maintainer says "tag it"
-# 1. move the unreleased changelog heading to the version, bump package.json, run pnpm check
+# release steps (fix patches: direct; features / refactors: only after explicit instruction)
+# 1. tidy docs, move the unreleased changelog heading to the version, bump package.json, run pnpm check
 # 2. commit, then tag and push
-git commit -am "chore(release): 0.6.2"
-git tag -a v0.6.2 -m "dsh-eda-mcp 0.6.2"
+git commit -am "chore(release): 2.0.1"
+git tag -a v2.0.1 -m "dsh-eda-mcp 2.0.1"
 git push origin main --follow-tags
 ```
 
-`package.json.version` tracks the plugin package; `lib/bridge.mjs` + the EDA
-extension have their own version pair (they are the wire contract between the
-bridge process and JLCEDA, and `eda_status` reports a mismatch).
+`package.json.version` tracks the plugin package; `lib/bridge.mjs` has its own
+`VERSION` reported by `eda_status`.
 
-### Uploading the extension zip to the download server
+### Extension zip and download server — retired
 
-Every wire-version bump produces a new `dsh-eda-bridge-extension-<version>.zip` (it is
-gitignored, so the file lives only in the npm tarball and on the download server). The
-maintainer asked for the server copy to be refreshed on every update — do it in the same
-session that bumps the extension, not later:
-
-1. upload the new zip to `/var/www/eda-download/` on `tencent` (`root@159.75.130.207`)
-   **without deleting older versions** — the version is in the filename, so old links keep
-   working;
-2. verify the transfer: the remote `sha256sum` must equal `Get-FileHash` locally, and
-   `curl -sI http://159.75.130.207/eda/<zip>` must answer `200` + `Content-Type:
-   application/zip` + the exact byte count;
-3. only then hand the link out:
-   `http://159.75.130.207/eda/dsh-eda-bridge-extension-<version>.zip`
-   (the listing at `http://159.75.130.207/eda/` shows every published zip).
-
-The directory is served by one additive `location /eda/` block in
-`/etc/nginx/conf.d/voice.conf`; adding or replacing files needs no nginx change and no
-reload. Keep every other part of that server untouched.
-
-### Rate limit
-
-`/eda/` is throttled to **5 requests/minute per IP with burst 5** (nginx `limit_req`,
-`rate=5r/m`): six requests pass immediately, the seventh answers `429` with a readable body.
-`127.0.0.1` and `::1` are exempt (geo key is empty), so server-side checks never throttle.
-The zone lives in `/etc/nginx/conf.d/eda-ratelimit.conf`, the limit itself inside the `/eda/`
-location; changing the rate needs `nginx -t` plus a reload.
-
-Verifying an upload from an office IP can therefore hit the limit: `eda_extension_package`
-reports that as `verified: 'unverified'` with `httpStatus: 429` — wait about a minute and
-retry instead of suspecting the artifact. A `429` is never a checksum mismatch.
+The self-built extension, its zip and the download-server flow were retired in the v4.1
+refactor (P20): no zip is produced, nothing is uploaded to `/var/www/eda-download/`, and
+no fingerprint is re-pinned. Old zips on the server remain for legacy users but are never
+updated (nginx rate-limit history: P9). User-side migration: install the EDA Pro client
+≥ 4.1.70 and remove the old dsh-eda extension from the extension manager.
 
 Publishing to npm is documented step by step in [`docs/release.md`](docs/release.md):
 first release is manual (2FA / staged publishing), afterwards the `publish`
 workflow releases on every `v*` tag through npm trusted publishing (OIDC, no
 token in the repo). Run `npm pack --dry-run` before tagging — the tarball must
-contain `lib/`, the extension zip and `docs/`.
+contain `lib/` (the three bundles), `cordis.patch.yml` and `docs/`, and no `*.zip`.
 
 ## License
 
