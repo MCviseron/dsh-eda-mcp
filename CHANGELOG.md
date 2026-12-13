@@ -7,6 +7,8 @@
 
 ### 兼容性（每周 DSH 版本巡检）
 
+- `docs/release-pending.md`：新增「待补发」记录机制（网络/账号故障时记录已就绪版本与补发步骤）。
+
 - dependencies/peerDependencies 追加 DSH 0.3.0 版本线（`^0.3.0-rc.1`，旧区间全部保留）；`pnpm-lock.yaml` 同步刷新。
 - README 双语已验证代际追加 `0.3.0-rc.1`（seam-check 全接缝 ALL PASS；dsh-tools / dsh-plugin-manager 两处人工契约成立）。
 
