@@ -29,7 +29,7 @@ DSH Host ──MCP stdio──> lib/bridge.mjs (proxy + value-add)
   The executable is usually `lceda-pro` (domestic) / `easyeda-pro` (overseas).
 - DSH generation ranges live in `package.json`; the generations actually probed by this repo:
 
-> Verified generations: `0.1.5-rc.2`, `0.2.0-rc.2`, `0.2.1-rc.2`, `0.2.1-rc.3`, `0.2.1-rc.5`, `0.2.2-rc.1`, `0.2.2-rc.3`, `0.2.3-alpha.1`, `0.2.3-alpha.3`, `0.2.3-alpha.4` (`pnpm seam-check` passed every seam; both manual contracts still hold).
+> Verified generations: `0.1.5-rc.2`, `0.2.0-rc.2`, `0.2.1-rc.2`, `0.2.1-rc.3`, `0.2.1-rc.5`, `0.2.2-rc.1`, `0.2.2-rc.3`, `0.2.3-alpha.1`, `0.2.3-alpha.3`, `0.2.3-alpha.4`, `0.3.0-rc.1` (`pnpm seam-check` passed every seam; both manual contracts still hold).
 
 ## Install
 

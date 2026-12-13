@@ -26,7 +26,7 @@ DSH Host ──MCP stdio──> lib/bridge.mjs（代理 + 增值层）
   无需单独安装；浏览器 / 在线版**不支持**会话与桥接。可执行文件通常名为 `lceda-pro`（国内版）/ `easyeda-pro`（海外版）。
 - DSH 代际兼容区间见 `package.json`；本仓库实际探针验证过的代际：
 
-> Verified generations: `0.1.5-rc.2`, `0.2.0-rc.2`, `0.2.1-rc.2`, `0.2.1-rc.3`, `0.2.1-rc.5`, `0.2.2-rc.1`, `0.2.2-rc.3`, `0.2.3-alpha.1`, `0.2.3-alpha.3`, `0.2.3-alpha.4`（`pnpm seam-check` 全接缝通过；两处人工契约仍成立）。
+> Verified generations: `0.1.5-rc.2`, `0.2.0-rc.2`, `0.2.1-rc.2`, `0.2.1-rc.3`, `0.2.1-rc.5`, `0.2.2-rc.1`, `0.2.2-rc.3`, `0.2.3-alpha.1`, `0.2.3-alpha.3`, `0.2.3-alpha.4`, `0.3.0-rc.1`（`pnpm seam-check` 全接缝通过；两处人工契约仍成立）。
 
 ## 安装
 
