@@ -3,6 +3,13 @@
 > 只记改动要点：这一版改了什么就写什么，不展开原因、证据与取舍。
 > 根因与误判见 `docs/pitfalls.md`，现状见 `docs/project-status.md`。1.0.0 之前为历史归档。
 
+## 2.0.7 — 2026-12-13
+
+### 修复：DSH 0.3.0-rc.1 下 MCP 工具面消失（依赖解析代际不匹配）
+
+- `pnpm-lock.yaml` 将 `@deepseek-ai/dsh-mcp-client` / `@deepseek-ai/dsh-settings` 解析到 **0.3.0-rc.1**（原锁定 0.2.2-rc.1，与宿主 0.3.0-rc.1 代际不匹配 → 工具注册失效）；`package.json` 区间保留多代际声明。
+- `lib/` 以 0.3.0-rc.1 客户端重建。
+
 ## 2.0.6 — 2026-12-13
 
 ### 兼容性（每周 DSH 版本巡检）
