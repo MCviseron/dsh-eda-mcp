@@ -3,6 +3,13 @@
 > 只记改动要点：这一版改了什么就写什么，不展开原因、证据与取舍。
 > 根因与误判见 `docs/pitfalls.md`，现状见 `docs/project-status.md`。1.0.0 之前为历史归档。
 
+## 2.0.9 — 2026-12-27
+
+### 兼容性（每周 DSH 版本巡检）
+
+- 依赖与 peer 区间追加 DSH 0.4.0 版本线（`|| ^0.4.0-rc.1`，旧线全部保留）；`pnpm-lock.yaml` specifier 同步刷新（解析保持 0.3.0-rc.1，与当前宿主 0.3.0-rc.4 同代际）。
+- README 双语已验证代际追加 `0.4.0-rc.1`（seam-check 全接缝 ALL PASS；dsh-tools / dsh-plugin-manager 两处人工契约成立）。
+
 ## 2.0.8 — 2026-12-20
 
 ### 兼容性（每周 DSH 版本巡检）

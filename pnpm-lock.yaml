@@ -9,10 +9,10 @@ importers:
   .:
     dependencies:
       '@deepseek-ai/dsh-mcp-client':
-        specifier: ^0.2.1-rc.5 || ^0.2.2-rc.1 || ^0.2.3-alpha.1 || ^0.3.0-rc.1
+        specifier: ^0.2.1-rc.5 || ^0.2.2-rc.1 || ^0.2.3-alpha.1 || ^0.3.0-rc.1 || ^0.4.0-rc.1
         version: 0.3.0-rc.1(970e9c6ac506862500167a6c48fab170)
       '@deepseek-ai/dsh-settings':
-        specifier: ^0.2.1-rc.5 || ^0.2.2-rc.1 || ^0.2.3-alpha.1 || ^0.3.0-rc.1
+        specifier: ^0.2.1-rc.5 || ^0.2.2-rc.1 || ^0.2.3-alpha.1 || ^0.3.0-rc.1 || ^0.4.0-rc.1
         version: 0.3.0-rc.1(3a9b37e61e0e586a08593914ba648295)
       '@deepseek-ai/schemastery':
         specifier: ^3.18.4
